@@ -1,0 +1,153 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { LOCALES } from '../src/i18n/locales.ts';
+import {
+  countWords,
+  estimateScriptPages,
+  exportFDX,
+  exportFountain,
+  exportGraphSvg,
+  exportNovelHtml,
+  exportNovelMarkdown,
+  exportScreenplayHtml,
+  exportShotListCsv,
+  exportStoryboardHtml,
+  importFountain,
+} from '../src/utils/exporters.ts';
+
+function makeFixture() {
+  return {
+    schemaVersion: 1,
+    id: 'test_1',
+    title: 'Test <Script> & "Book"',
+    author: 'Nedim & Co',
+    logline: 'A hero faces <b>danger</b>.',
+    genre: 'Sci-Fi',
+    type: 'hybrid',
+    language: 'tr',
+    wordGoal: 10000,
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    script: [
+      { id: '1', type: 'scene', text: 'İÇ. AVALON-7 - GECE' },
+      { id: '2', type: 'action', text: 'Karanlık koridor sessizdir.' },
+      { id: '3', type: 'character', text: 'DENİZ' },
+      { id: '4', type: 'parenthetical', text: '(sessizce)' },
+      { id: '5', type: 'dialogue', text: 'Burada biri var.' },
+      { id: '6', type: 'transition', text: 'KESME:' },
+    ],
+    chapters: [
+      {
+        id: 'ch1',
+        part: 'Kısım I',
+        title: 'Başlangıç <1>',
+        synopsis: 'Özet',
+        content: 'İlk **kalın** ve *italik* paragraf.\n\n***\n\n> Bir alıntı.',
+        status: 'draft',
+        notes: '',
+      },
+    ],
+    sheets: [],
+    storyboard: [
+      {
+        id: 'p1',
+        shotNumber: '1A',
+        sceneRef: 'İÇ. AVALON-7 - GECE',
+        title: 'Wide, "Dramatic"',
+        aspectRatio: '16:9',
+        framing: 'WS',
+        angle: 'LOW',
+        movement: 'DOLLY',
+        lens: '24mm',
+        durationSec: 4,
+        action: 'Hero enters <room> & looks up',
+        audio: 'SFX: Hum',
+        notes: 'Keep cold tones',
+      },
+    ],
+    storyboardAspect: '16:9',
+    graph: {
+      nodes: [
+        { id: 'n1', label: 'Deniz', category: 'character', x: 100, y: 100, color: '#f5b44b' },
+        { id: 'n2', label: 'Aras & Co', category: 'character', x: 300, y: 150, color: '#ef4444' },
+      ],
+      edges: [
+        { id: 'e1', fromId: 'n1', toId: 'n2', label: 'Rival <1>', relationType: 'enemy', color: '#ef4444' },
+      ],
+    },
+    worldMaps: [],
+    moodboard: [],
+    plotlines: [],
+    beats: [],
+  };
+}
+
+test('all 5 locales have identical translation keys and non-empty values', () => {
+  const enKeys = Object.keys(LOCALES.en).sort();
+  for (const lang of ['tr', 'en', 'de', 'es', 'fr']) {
+    const keys = Object.keys(LOCALES[lang]).sort();
+    assert.deepEqual(keys, enKeys, `Locale ${lang} key mismatch`);
+    for (const k of keys) {
+      assert.equal(typeof LOCALES[lang][k], 'string', `Locale ${lang}.${k} must be string`);
+      assert.ok(LOCALES[lang][k].length > 0, `Locale ${lang}.${k} must not be empty`);
+    }
+  }
+});
+
+test('exportFountain and importFountain round-trip preserves structure', () => {
+  const p = makeFixture();
+  const ftn = exportFountain(p);
+  assert.match(ftn, /Title: Test <Script> & "Book"/);
+  assert.match(ftn, /İÇ\. AVALON-7 - GECE/);
+  const parsed = importFountain(ftn);
+  const types = parsed.map((b) => b.type);
+  assert.deepEqual(types, ['scene', 'action', 'character', 'parenthetical', 'dialogue', 'transition']);
+  assert.equal(parsed[0].text, 'İÇ. AVALON-7 - GECE');
+  assert.equal(parsed[4].text, 'Burada biri var.');
+});
+
+test('exportFDX escapes XML special characters safely', () => {
+  const p = makeFixture();
+  const xml = exportFDX(p);
+  assert.ok(xml.startsWith('<?xml version="1.0"'));
+  assert.ok(xml.includes('&lt;Script&gt; &amp; &quot;Book&quot;'));
+  assert.ok(xml.includes('<Paragraph Type="Scene Heading">'));
+  assert.ok(xml.includes('<Paragraph Type="Dialogue">'));
+});
+
+test('exportShotListCsv escapes commas and double quotes per RFC 4180', () => {
+  const p = makeFixture();
+  const csv = exportShotListCsv(p);
+  assert.ok(csv.includes('"Wide, ""Dramatic"""'));
+  assert.ok(csv.includes('1A'));
+});
+
+test('HTML and SVG exporters escape user HTML/script content', () => {
+  const p = makeFixture();
+  const scriptHtml = exportScreenplayHtml(p);
+  assert.ok(!scriptHtml.includes('<Script>'));
+  assert.ok(scriptHtml.includes('&lt;Script&gt;'));
+
+  const novelHtml = exportNovelHtml(p);
+  assert.ok(!novelHtml.includes('<b>danger</b>'));
+  assert.ok(novelHtml.includes('&lt;b&gt;danger&lt;/b&gt;'));
+  assert.ok(novelHtml.includes('<strong>kalın</strong>'));
+  assert.ok(novelHtml.includes('<em>italik</em>'));
+
+  const boardHtml = exportStoryboardHtml(p);
+  assert.ok(!boardHtml.includes('<room>'));
+  assert.ok(boardHtml.includes('&lt;room&gt;'));
+
+  const md = exportNovelMarkdown(p);
+  assert.ok(md.includes('## Başlangıç <1>'));
+
+  const svg = exportGraphSvg(p);
+  assert.ok(svg.includes('Aras &amp; Co'));
+  assert.ok(svg.includes('Rival &lt;1&gt;'));
+});
+
+test('word count and script page estimate handle empty and populated text', () => {
+  assert.equal(countWords(''), 0);
+  assert.equal(countWords('   hello   world  '), 2);
+  assert.equal(estimateScriptPages([]), 0);
+  assert.ok(estimateScriptPages(makeFixture().script) >= 1);
+});

@@ -1,0 +1,305 @@
+import { useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Kanban,
+  Plus,
+  Table2,
+  Trash2,
+} from 'lucide-react';
+import type { BeatCard, Language, Plotline, Project } from '../types/project';
+import { t } from '../i18n';
+import { STORY_TEMPLATES } from '../data/sampleProject';
+
+interface Props {
+  project: Project;
+  lang: Language;
+  onChangeBeats: (beats: BeatCard[]) => void;
+  onChangePlotlines: (plotlines: Plotline[]) => void;
+}
+
+const ACTS: (1 | 2 | 3)[] = [1, 2, 3];
+
+export function PlotBoardView({
+  project,
+  lang,
+  onChangeBeats,
+  onChangePlotlines,
+}: Props) {
+  const [view, setView] = useState<'cork' | 'matrix'>('cork');
+  const [tplId, setTplId] = useState('');
+
+  const addBeat = (act: 1 | 2 | 3, plotlineId?: string) => {
+    const pl = project.plotlines.find((p) => p.id === plotlineId) ?? project.plotlines[0];
+    const b: BeatCard = {
+      id: `bt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+      act,
+      order: project.beats.filter((x) => x.act === act).length + 1,
+      plotlineId: pl?.id || '',
+      title: lang === 'tr' ? 'Yeni Vuruş' : 'New Beat',
+      summary: '',
+      color: pl?.color || '#f5b44b',
+      status: 'draft',
+    };
+    onChangeBeats([...project.beats, b]);
+  };
+
+  const updateBeat = (id: string, patch: Partial<BeatCard>) => {
+    onChangeBeats(project.beats.map((b) => (b.id === id ? { ...b, ...patch } : b)));
+  };
+
+  const deleteBeat = (id: string) => {
+    onChangeBeats(project.beats.filter((b) => b.id !== id));
+  };
+
+  const addPlotline = () => {
+    const palette = ['#f5b44b', '#38bdf8', '#ef4444', '#10b981', '#a855f7', '#f97316'];
+    const p: Plotline = {
+      id: `pl_${Date.now().toString(36)}`,
+      name: `${t(lang, 'plot_plotlineName')} ${project.plotlines.length + 1}`,
+      color: palette[project.plotlines.length % palette.length],
+    };
+    onChangePlotlines([...project.plotlines, p]);
+  };
+
+  const applyTemplate = (id: string) => {
+    const tpl = STORY_TEMPLATES.find((x) => x.id === id);
+    if (!tpl) return;
+    const defaultPl = project.plotlines[0]?.id || '';
+    const generated: BeatCard[] = tpl.beats(lang === 'tr').map((b, i) => ({
+      ...b,
+      id: `bt_tpl_${Date.now().toString(36)}_${i}`,
+      plotlineId: defaultPl,
+      status: 'draft',
+    }));
+    const replace = project.beats.length > 0
+      ? window.confirm(`${t(lang, 'plot_templateReplace')}?\n(${t(lang, 'action_cancel')} = ${t(lang, 'plot_templateAppend')})`)
+      : true;
+    onChangeBeats(replace ? generated : [...project.beats, ...generated]);
+    setTplId('');
+  };
+
+  const scenes = project.script.filter((b) => b.type === 'scene');
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+      <div className="view-toolbar">
+        <div className="toolbar-group">
+          <h2 className="view-title">{t(lang, 'plot_title')}</h2>
+          <button
+            className={`btn btn-sm ${view === 'cork' ? 'btn-primary' : ''}`}
+            onClick={() => setView('cork')}
+          >
+            <Kanban size={13} /> {t(lang, 'plot_viewCork')}
+          </button>
+          <button
+            className={`btn btn-sm ${view === 'matrix' ? 'btn-primary' : ''}`}
+            onClick={() => setView('matrix')}
+          >
+            <Table2 size={13} /> {t(lang, 'plot_viewTimeline')}
+          </button>
+        </div>
+        <div className="toolbar-group">
+          <select
+            className="select select-compact"
+            value={tplId}
+            onChange={(e) => applyTemplate(e.target.value)}
+          >
+            <option value="">{t(lang, 'plot_loadTemplate')}</option>
+            {STORY_TEMPLATES.map((tpl) => (
+              <option key={tpl.id} value={tpl.id}>{t(lang, tpl.labelKey)}</option>
+            ))}
+          </select>
+          <button className="btn btn-sm" onClick={addPlotline}>
+            <Plus size={12} /> {t(lang, 'plot_addPlotline')}
+          </button>
+          <button className="btn btn-sm btn-primary" onClick={() => addBeat(1)}>
+            <Plus size={12} /> {t(lang, 'plot_addBeat')}
+          </button>
+        </div>
+      </div>
+
+      {/* Plotline chips */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          padding: '7px 16px',
+          borderBottom: '1px solid var(--border)',
+          background: 'var(--bg-panel)',
+          flexWrap: 'wrap',
+        }}
+      >
+        {project.plotlines.map((pl) => (
+          <div key={pl.id} style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'var(--bg-elev)', border: '1px solid var(--border)', borderRadius: 999, padding: '2px 8px' }}>
+            <input
+              type="color"
+              value={pl.color}
+              onChange={(e) =>
+                onChangePlotlines(project.plotlines.map((x) => (x.id === pl.id ? { ...x, color: e.target.value } : x)))
+              }
+              style={{ width: 16, height: 16, border: 'none', padding: 0, background: 'transparent' }}
+            />
+            <input
+              style={{ background: 'transparent', border: 'none', fontSize: 12, width: 115, outline: 'none' }}
+              value={pl.name}
+              onChange={(e) =>
+                onChangePlotlines(project.plotlines.map((x) => (x.id === pl.id ? { ...x, name: e.target.value } : x)))
+              }
+            />
+          </div>
+        ))}
+      </div>
+
+      <div className="scroll-area">
+        {view === 'cork' ? (
+          <div className="plot-columns">
+            {ACTS.map((act) => {
+              const items = project.beats.filter((b) => b.act === act);
+              return (
+                <div key={act} className="plot-col">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '2px 4px 6px' }}>
+                    <strong style={{ fontSize: 13 }}>{t(lang, `plot_act${act}` as const)}</strong>
+                    <button className="btn btn-sm btn-ghost" onClick={() => addBeat(act)}>
+                      <Plus size={13} />
+                    </button>
+                  </div>
+                  {items.map((b) => {
+                    const pl = project.plotlines.find((p) => p.id === b.plotlineId);
+                    return (
+                      <div key={b.id} className="beat-card" style={{ borderLeftColor: pl?.color || b.color }}>
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                          <input
+                            className="input"
+                            style={{ fontWeight: 600, padding: '4px 6px', fontSize: 12.5 }}
+                            value={b.title}
+                            onChange={(e) => updateBeat(b.id, { title: e.target.value })}
+                          />
+                          <button className="btn btn-ghost btn-icon btn-danger" onClick={() => deleteBeat(b.id)}>
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                        <textarea
+                          className="textarea"
+                          rows={2}
+                          style={{ fontSize: 12, padding: '4px 6px' }}
+                          placeholder={t(lang, 'plot_beatSummary')}
+                          value={b.summary}
+                          onChange={(e) => updateBeat(b.id, { summary: e.target.value })}
+                        />
+                        <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
+                          <select
+                            className="select"
+                            style={{ fontSize: 11, padding: '3px 5px', flex: 1 }}
+                            value={b.plotlineId}
+                            onChange={(e) => {
+                              const np = project.plotlines.find((p) => p.id === e.target.value);
+                              updateBeat(b.id, { plotlineId: e.target.value, color: np?.color || b.color });
+                            }}
+                          >
+                            {project.plotlines.map((p) => (
+                              <option key={p.id} value={p.id}>{p.name}</option>
+                            ))}
+                          </select>
+                          <button
+                            className="btn btn-ghost btn-icon"
+                            disabled={act === 1}
+                            onClick={() => updateBeat(b.id, { act: (act - 1) as 1 | 2 | 3 })}
+                          >
+                            <ArrowLeft size={12} />
+                          </button>
+                          <button
+                            className="btn btn-ghost btn-icon"
+                            disabled={act === 3}
+                            onClick={() => updateBeat(b.id, { act: (act + 1) as 1 | 2 | 3 })}
+                          >
+                            <ArrowRight size={12} />
+                          </button>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
+                          <select
+                            className="select"
+                            style={{ fontSize: 10.5, padding: '3px 4px' }}
+                            value={b.linkedSceneId || ''}
+                            onChange={(e) => updateBeat(b.id, { linkedSceneId: e.target.value || undefined })}
+                          >
+                            <option value="">{t(lang, 'plot_linkScene')}</option>
+                            {scenes.map((sc) => (
+                              <option key={sc.id} value={sc.id}>{sc.text.slice(0, 22)}</option>
+                            ))}
+                          </select>
+                          <select
+                            className="select"
+                            style={{ fontSize: 10.5, padding: '3px 4px' }}
+                            value={b.linkedChapterId || ''}
+                            onChange={(e) => updateBeat(b.id, { linkedChapterId: e.target.value || undefined })}
+                          >
+                            <option value="">{t(lang, 'plot_linkChapter')}</option>
+                            {project.chapters.map((ch) => (
+                              <option key={ch.id} value={ch.id}>{ch.title.slice(0, 22)}</option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="card" style={{ padding: 0, overflow: 'auto' }}>
+            <table className="matrix-table">
+              <thead>
+                <tr>
+                  <th style={{ width: 170 }}>{t(lang, 'plot_plotlineName')}</th>
+                  {ACTS.map((a) => (
+                    <th key={a}>{t(lang, `plot_act${a}` as const)}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {project.plotlines.map((pl) => (
+                  <tr key={pl.id}>
+                    <td style={{ fontWeight: 700, borderLeft: `4px solid ${pl.color}` }}>
+                      {pl.name}
+                    </td>
+                    {ACTS.map((a) => {
+                      const cellBeats = project.beats.filter((b) => b.plotlineId === pl.id && b.act === a);
+                      return (
+                        <td key={a}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            {cellBeats.map((b) => (
+                              <div
+                                key={b.id}
+                                style={{
+                                  background: 'var(--bg-elev)',
+                                  border: `1px solid ${pl.color}55`,
+                                  borderRadius: 6,
+                                  padding: '6px 8px',
+                                }}
+                              >
+                                <div style={{ fontWeight: 600, fontSize: 12 }}>{b.title}</div>
+                                {b.summary && (
+                                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{b.summary}</div>
+                                )}
+                              </div>
+                            ))}
+                            <button className="btn btn-sm btn-ghost" onClick={() => addBeat(a, pl.id)}>
+                              <Plus size={11} />
+                            </button>
+                          </div>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

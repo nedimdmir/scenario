@@ -1,0 +1,476 @@
+import type { Project, ScriptBlock, ScriptBlockType } from '../types/project.ts';
+
+function uid(prefix = 'id'): string {
+  return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function escapeHtml(str: string): string {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function escapeXml(str: string): string {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+export function escapeCsvCell(value: string | number | undefined): string {
+  const s = String(value ?? '');
+  if (/[",\r\n]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+export function countWords(text: string): number {
+  const trimmed = String(text ?? '').trim();
+  if (!trimmed) return 0;
+  return trimmed.split(/\s+/).length;
+}
+
+export function estimateScriptPages(blocks: ScriptBlock[]): number {
+  let lines = 0;
+  for (const b of blocks) {
+    if (!b.text.trim()) continue;
+    const len = b.text.length;
+    if (b.type === 'scene') lines += 2;
+    else if (b.type === 'character') lines += 1.5;
+    else if (b.type === 'dialogue') lines += Math.max(1, Math.ceil(len / 38));
+    else if (b.type === 'parenthetical') lines += 1;
+    else if (b.type === 'transition') lines += 2;
+    else lines += Math.max(1, Math.ceil(len / 60)) + 0.5;
+  }
+  return Math.max(blocks.length > 0 ? 1 : 0, Math.round((lines / 54) * 10) / 10);
+}
+
+const SCENE_HEADING_RE = /^(INT\.|EXT\.|INT\/EXT\.|I\/E\.|İÇ\.|DIŞ\.|İÇ\/DIŞ\.|INNEN\.?|AUSSEN\.?|AUSSEN\/INNEN\.?)/i;
+const TRANSITION_RE = /(TO:|KESME:|KARARMA:|AÇILMA:|AUF:|A\s*:)$/i;
+
+export function exportFountain(project: Project): string {
+  const lines: string[] = [
+    `Title: ${project.title}`,
+    `Author: ${project.author || 'Unknown'}`,
+    `Notes: ${project.logline || ''}`,
+    '',
+  ];
+
+  for (let i = 0; i < project.script.length; i++) {
+    const b = project.script[i];
+    const text = b.text.trim();
+    if (!text) continue;
+    const prev = project.script[i - 1];
+
+    switch (b.type) {
+      case 'scene': {
+        const prefix = SCENE_HEADING_RE.test(text) ? '' : '.';
+        lines.push('', `${prefix}${text.toUpperCase()}`, '');
+        break;
+      }
+      case 'character':
+        lines.push('', text.toUpperCase());
+        break;
+      case 'parenthetical': {
+        const wrapped = text.startsWith('(') && text.endsWith(')') ? text : `(${text})`;
+        lines.push(wrapped);
+        break;
+      }
+      case 'dialogue':
+        lines.push(text);
+        if (project.script[i + 1]?.type !== 'parenthetical' && project.script[i + 1]?.type !== 'dialogue') {
+          lines.push('');
+        }
+        break;
+      case 'transition': {
+        const upper = text.toUpperCase();
+        lines.push('', TRANSITION_RE.test(upper) ? upper : `> ${upper}`, '');
+        break;
+      }
+      case 'shot':
+        lines.push('', `!!${text.toUpperCase()}`, '');
+        break;
+      case 'note':
+        lines.push('', `[[${text}]]`, '');
+        break;
+      case 'action':
+      default:
+        if (prev?.type === 'dialogue' || prev?.type === 'parenthetical') lines.push('');
+        lines.push(text, '');
+        break;
+    }
+  }
+  return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+}
+
+export function importFountain(raw: string): ScriptBlock[] {
+  const lines = String(raw ?? '').replace(/\r\n/g, '\n').split('\n');
+  const blocks: ScriptBlock[] = [];
+  let i = 0;
+
+  // Skip optional Fountain title-page metadata block
+  while (i < lines.length && /^(Title|Credit|Author|Authors|Source|Draft date|Contact|Notes|Copyright):/i.test(lines[i])) {
+    i++;
+  }
+  while (i < lines.length && lines[i].trim() === '') i++;
+
+  let inDialogue = false;
+
+  for (; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) {
+      inDialogue = false;
+      continue;
+    }
+
+    if (line.startsWith('[[') && line.endsWith(']]')) {
+      blocks.push({ id: uid('blk'), type: 'note', text: line.slice(2, -2).trim() });
+      inDialogue = false;
+    } else if (line.startsWith('!!')) {
+      blocks.push({ id: uid('blk'), type: 'shot', text: line.slice(2).trim() });
+      inDialogue = false;
+    } else if (line.startsWith('.') && line.length > 1 && !line.startsWith('..')) {
+      blocks.push({ id: uid('blk'), type: 'scene', text: line.slice(1).trim() });
+      inDialogue = false;
+    } else if (SCENE_HEADING_RE.test(line)) {
+      blocks.push({ id: uid('blk'), type: 'scene', text: line });
+      inDialogue = false;
+    } else if (line.startsWith('>') && !line.endsWith('<')) {
+      blocks.push({ id: uid('blk'), type: 'transition', text: line.slice(1).trim() });
+      inDialogue = false;
+    } else if (TRANSITION_RE.test(line) && line === line.toUpperCase()) {
+      blocks.push({ id: uid('blk'), type: 'transition', text: line });
+      inDialogue = false;
+    } else if (inDialogue && line.startsWith('(') && line.endsWith(')')) {
+      blocks.push({ id: uid('blk'), type: 'parenthetical', text: line });
+    } else if (inDialogue) {
+      blocks.push({ id: uid('blk'), type: 'dialogue', text: line });
+    } else if (
+      line.length <= 42 &&
+      line === line.toUpperCase() &&
+      /[A-ZÇĞİÖŞÜÄßÑÉÈÀ]/.test(line) &&
+      i + 1 < lines.length &&
+      lines[i + 1].trim() !== ''
+    ) {
+      blocks.push({ id: uid('blk'), type: 'character', text: line });
+      inDialogue = true;
+    } else {
+      blocks.push({ id: uid('blk'), type: 'action', text: line });
+      inDialogue = false;
+    }
+  }
+
+  return blocks;
+}
+
+const FDX_TYPE_MAP: Record<ScriptBlockType, string> = {
+  scene: 'Scene Heading',
+  action: 'Action',
+  character: 'Character',
+  parenthetical: 'Parenthetical',
+  dialogue: 'Dialogue',
+  transition: 'Transition',
+  shot: 'Shot',
+  note: 'General',
+};
+
+export function exportFDX(project: Project): string {
+  const paragraphs = project.script
+    .map((b) => {
+      const type = FDX_TYPE_MAP[b.type] ?? 'Action';
+      return `    <Paragraph Type="${type}"><Text>${escapeXml(b.text)}</Text></Paragraph>`;
+    })
+    .join('\n');
+
+  return [
+    '<?xml version="1.0" encoding="UTF-8" standalone="no" ?>',
+    '<FinalDraft DocumentType="Script" Template="No" Version="5">',
+    '  <Content>',
+    paragraphs,
+    '  </Content>',
+    '  <TitlePage>',
+    '    <Content>',
+    `      <Paragraph Type="General"><Text>${escapeXml(project.title)}</Text></Paragraph>`,
+    `      <Paragraph Type="General"><Text>${escapeXml(project.author)}</Text></Paragraph>`,
+    '    </Content>',
+    '  </TitlePage>',
+    '</FinalDraft>',
+    '',
+  ].join('\n');
+}
+
+export function exportNovelMarkdown(project: Project): string {
+  const parts: string[] = [
+    `# ${project.title}`,
+    project.author ? `*${project.author}*` : '',
+    project.logline ? `\n> ${project.logline}` : '',
+    '',
+    '---',
+    '',
+  ].filter((x, i) => x !== '' || i > 2);
+
+  let lastPart = '';
+  for (const ch of project.chapters) {
+    if (ch.part && ch.part !== lastPart) {
+      parts.push(`# ${ch.part}`, '');
+      lastPart = ch.part;
+    }
+    parts.push(`## ${ch.title || 'Untitled Chapter'}`, '');
+    if (ch.content.trim()) {
+      parts.push(ch.content.trim(), '');
+    }
+    parts.push('---', '');
+  }
+  return parts.join('\n');
+}
+
+function renderInlineMarkdown(text: string): string {
+  let s = escapeHtml(text);
+  s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/\*(.+?)\*/g, '<em>$1</em>');
+  return s;
+}
+
+function renderSimpleMarkdownToHtml(content: string): string {
+  const blocks = String(content ?? '').split(/\n{2,}/);
+  return blocks
+    .map((raw) => {
+      const b = raw.trim();
+      if (!b) return '';
+      if (b === '***' || b === '---') return '<p class="scene-break">* * *</p>';
+      if (b.startsWith('## ')) return `<h3>${renderInlineMarkdown(b.slice(3))}</h3>`;
+      if (b.startsWith('# ')) return `<h2>${renderInlineMarkdown(b.slice(2))}</h2>`;
+      if (b.startsWith('> ')) return `<blockquote>${renderInlineMarkdown(b.slice(2).replace(/\n> ?/g, '<br/>'))}</blockquote>`;
+      return `<p>${renderInlineMarkdown(b).replace(/\n/g, '<br/>')}</p>`;
+    })
+    .join('\n');
+}
+
+export function exportNovelHtml(project: Project): string {
+  const chaptersHtml = project.chapters
+    .map(
+      (ch) => `
+      <section class="chapter">
+        ${ch.part ? `<div class="part-label">${escapeHtml(ch.part)}</div>` : ''}
+        <h2>${escapeHtml(ch.title)}</h2>
+        ${renderSimpleMarkdownToHtml(ch.content)}
+      </section>`
+    )
+    .join('\n');
+
+  return `<!doctype html>
+<html lang="${escapeHtml(project.language)}">
+<head>
+<meta charset="utf-8" />
+<title>${escapeHtml(project.title)}</title>
+<style>
+  body { font-family: Georgia, "Times New Roman", serif; color: #1b1d22; max-width: 700px; margin: 0 auto; padding: 32px; line-height: 1.75; }
+  .title-page { text-align: center; padding: 140px 20px; page-break-after: always; }
+  .title-page h1 { font-size: 36px; margin-bottom: 12px; letter-spacing: 0.02em; }
+  .title-page .author { font-size: 18px; color: #555; margin-bottom: 24px; }
+  .title-page .logline { font-style: italic; color: #666; max-width: 480px; margin: 0 auto; }
+  .chapter { page-break-before: always; }
+  .chapter:first-of-type { page-break-before: auto; }
+  .part-label { text-transform: uppercase; letter-spacing: 0.14em; font-size: 11px; color: #777; margin-bottom: 6px; }
+  h2 { font-size: 24px; margin: 0 0 24px; }
+  h3 { font-size: 18px; margin: 22px 0 10px; }
+  p { margin: 0 0 14px; text-align: justify; text-indent: 1.4em; }
+  blockquote { margin: 16px 24px; padding-left: 14px; border-left: 3px solid #bbb; font-style: italic; color: #444; }
+  .scene-break { text-align: center; text-indent: 0; letter-spacing: 0.5em; margin: 24px 0; color: #666; }
+</style>
+</head>
+<body>
+  <div class="title-page">
+    <h1>${escapeHtml(project.title)}</h1>
+    <div class="author">${escapeHtml(project.author)}</div>
+    ${project.logline ? `<div class="logline">${escapeHtml(project.logline)}</div>` : ''}
+  </div>
+  ${chaptersHtml}
+</body>
+</html>`;
+}
+
+export function exportScreenplayHtml(project: Project): string {
+  const blocksHtml = project.script
+    .map((b) => `<div class="blk ${escapeHtml(b.type)}">${escapeHtml(b.text)}</div>`)
+    .join('\n');
+
+  return `<!doctype html>
+<html lang="${escapeHtml(project.language)}">
+<head>
+<meta charset="utf-8" />
+<title>${escapeHtml(project.title)} - Screenplay</title>
+<style>
+  @page { size: A4; margin: 22mm 20mm 22mm 28mm; }
+  body { font-family: "Courier New", Courier, monospace; font-size: 12pt; line-height: 1.25; color: #111; margin: 0; }
+  .title-page { height: 230mm; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; page-break-after: always; }
+  .title-page h1 { font-size: 22pt; text-transform: uppercase; letter-spacing: 0.08em; margin: 0 0 16px; }
+  .title-page .by { margin-bottom: 6px; }
+  .title-page .author { font-size: 13pt; margin-bottom: 24px; }
+  .title-page .logline { max-width: 75%; font-size: 10pt; color: #555; }
+  .blk { white-space: pre-wrap; margin: 0 0 10px; }
+  .blk.scene { font-weight: bold; text-transform: uppercase; margin-top: 20px; page-break-after: avoid; }
+  .blk.action { margin: 10px 0; }
+  .blk.character { text-transform: uppercase; margin-left: 37%; margin-top: 14px; margin-bottom: 2px; page-break-after: avoid; }
+  .blk.parenthetical { margin-left: 28%; margin-right: 22%; margin-bottom: 2px; }
+  .blk.dialogue { margin-left: 20%; margin-right: 16%; margin-bottom: 10px; }
+  .blk.transition { text-align: right; text-transform: uppercase; margin-top: 14px; }
+  .blk.shot { text-transform: uppercase; font-weight: bold; margin-top: 14px; }
+  .blk.note { background: #fff9db; border-left: 3px solid #eab308; padding: 6px 10px; font-size: 10pt; color: #555; }
+</style>
+</head>
+<body>
+  <div class="title-page">
+    <h1>${escapeHtml(project.title)}</h1>
+    <div class="by">by</div>
+    <div class="author">${escapeHtml(project.author || 'Anonymous')}</div>
+    ${project.logline ? `<div class="logline">${escapeHtml(project.logline)}</div>` : ''}
+  </div>
+  ${blocksHtml}
+</body>
+</html>`;
+}
+
+export function exportStoryboardHtml(project: Project): string {
+  const cards = project.storyboard
+    .map(
+      (p) => `
+      <div class="panel">
+        <div class="panel-head">
+          <span><strong>#${escapeHtml(p.shotNumber)}</strong> ${escapeHtml(p.title)}</span>
+          <span class="meta">${escapeHtml(String(p.durationSec))}s</span>
+        </div>
+        <div class="frame">
+          ${
+            p.image
+              ? `<img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.title)}" />`
+              : `<div class="no-img">No Sketch</div>`
+          }
+        </div>
+        <div class="tags">
+          <span>${escapeHtml(p.framing)}</span>
+          <span>${escapeHtml(p.angle)}</span>
+          <span>${escapeHtml(p.movement)}</span>
+          <span>${escapeHtml(p.lens)}</span>
+        </div>
+        <div class="desc"><strong>Action:</strong> ${escapeHtml(p.action)}</div>
+        ${p.audio ? `<div class="desc"><strong>Audio:</strong> ${escapeHtml(p.audio)}</div>` : ''}
+      </div>`
+    )
+    .join('\n');
+
+  return `<!doctype html>
+<html lang="${escapeHtml(project.language)}">
+<head>
+<meta charset="utf-8" />
+<title>${escapeHtml(project.title)} - Storyboard</title>
+<style>
+  @page { size: A4 landscape; margin: 12mm; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #16181d; margin: 0; }
+  header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 2px solid #16181d; padding-bottom: 6px; margin-bottom: 12px; }
+  header h1 { font-size: 16pt; margin: 0; }
+  header span { font-size: 10pt; color: #555; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .panel { border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px; page-break-inside: avoid; break-inside: avoid; background: #fff; }
+  .panel-head { display: flex; justify-content: space-between; font-size: 9.5pt; margin-bottom: 5px; }
+  .panel-head .meta { color: #64748b; }
+  .frame { width: 100%; aspect-ratio: 16 / 9; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 4px; overflow: hidden; display: flex; align-items: center; justify-content: center; margin-bottom: 6px; }
+  .frame img { width: 100%; height: 100%; object-fit: cover; }
+  .no-img { color: #94a3b8; font-size: 9pt; }
+  .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 5px; }
+  .tags span { font-size: 7.5pt; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 3px; padding: 1px 5px; color: #334155; }
+  .desc { font-size: 8pt; line-height: 1.35; color: #334155; margin-top: 2px; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>${escapeHtml(project.title)} — Storyboard</h1>
+    <span>${escapeHtml(project.author)} · ${project.storyboard.length} Shots</span>
+  </header>
+  <div class="grid">
+    ${cards}
+  </div>
+</body>
+</html>`;
+}
+
+export function exportShotListCsv(project: Project): string {
+  const header = [
+    'Shot #',
+    'Scene',
+    'Title',
+    'Framing',
+    'Angle',
+    'Movement',
+    'Lens',
+    'Duration (s)',
+    'Action',
+    'Audio',
+    'Notes',
+  ];
+  const rows = project.storyboard.map((p) =>
+    [
+      p.shotNumber,
+      p.sceneRef,
+      p.title,
+      p.framing,
+      p.angle,
+      p.movement,
+      p.lens,
+      p.durationSec,
+      p.action,
+      p.audio,
+      p.notes,
+    ]
+      .map(escapeCsvCell)
+      .join(',')
+  );
+  return [header.map(escapeCsvCell).join(','), ...rows].join('\r\n') + '\r\n';
+}
+
+export function exportGraphSvg(project: Project): string {
+  const nodes = project.graph.nodes;
+  const edges = project.graph.edges;
+  if (nodes.length === 0) {
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"></svg>';
+  }
+  const minX = Math.min(...nodes.map((n) => n.x)) - 120;
+  const minY = Math.min(...nodes.map((n) => n.y)) - 80;
+  const maxX = Math.max(...nodes.map((n) => n.x)) + 160;
+  const maxY = Math.max(...nodes.map((n) => n.y)) + 100;
+  const w = Math.max(800, maxX - minX);
+  const h = Math.max(500, maxY - minY);
+
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const edgesSvg = edges
+    .map((e) => {
+      const a = byId.get(e.fromId);
+      const b = byId.get(e.toId);
+      if (!a || !b) return '';
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${escapeXml(e.color)}" stroke-width="2" />
+      <text x="${mx}" y="${my - 6}" fill="#e2e8f0" font-size="11" text-anchor="middle" font-family="sans-serif">${escapeXml(e.label)}</text>`;
+    })
+    .join('\n');
+
+  const nodesSvg = nodes
+    .map(
+      (n) => `<g transform="translate(${n.x}, ${n.y})">
+        <rect x="-70" y="-24" width="140" height="48" rx="10" fill="#1e2433" stroke="${escapeXml(n.color || '#f5b44b')}" stroke-width="2" />
+        <text x="0" y="5" fill="#f8fafc" font-size="13" font-weight="600" text-anchor="middle" font-family="sans-serif">${escapeXml(n.label)}</text>
+      </g>`
+    )
+    .join('\n');
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minX} ${minY} ${w} ${h}" style="background:#0f1117">
+${edgesSvg}
+${nodesSvg}
+</svg>`;
+}
