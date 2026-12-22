@@ -10,15 +10,49 @@ permissions:
   contents: write
 
 jobs:
+  ci:
+    if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux dependencies (Tauri v2)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install npm dependencies
+        run: npm install
+
+      - name: Run JS, Web build & Rust tests
+        run: |
+          npm test
+          npm run build:web
+          cargo test --manifest-path src-tauri/Cargo.toml
+
   build:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    concurrency:
+      group: release-build-${{ github.ref }}
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: windows-latest
             args: --no-bundle
-          - os: macos-latest
-            args: ''
+          - os: macos-15
+            args: --target universal-apple-darwin
           - os: ubuntu-latest
             args: ''
 
@@ -42,6 +76,10 @@ jobs:
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Add macOS Universal Rust targets
+        if: matrix.os == 'macos-15'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
       - name: Install npm dependencies
         run: npm install
 
@@ -57,8 +95,9 @@ jobs:
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
           New-Item -ItemType Directory -Force release | Out-Null
-          Copy-Item src-tauri/target/release/scenario-studio.exe release/Scenario-Studio-2.4.0-win-portable.exe
+          Copy-Item src-tauri/target/release/scenario-studio.exe "release/Scenario-Studio-$v-win-portable.exe"
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
@@ -66,7 +105,7 @@ jobs:
           name: scenario-studio-${{ matrix.os }}
           path: |
             release/*.exe
-            src-tauri/target/release/bundle/dmg/*.dmg
+            src-tauri/target/**/release/bundle/dmg/*.dmg
             src-tauri/target/release/bundle/appimage/*.AppImage
           if-no-files-found: warn
 
@@ -76,5 +115,5 @@ jobs:
         with:
           files: |
             release/*.exe
-            src-tauri/target/release/bundle/dmg/*.dmg
+            src-tauri/target/**/release/bundle/dmg/*.dmg
             src-tauri/target/release/bundle/appimage/*.AppImage
