@@ -333,7 +333,12 @@ export function StoryboardView({
                   </div>
                   <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                     <button className="btn btn-sm" onClick={() => setSketchPanelId(p.id)}><Pencil size={12} /> {t(lang, 'board_draw')}</button>
-                    <button className="btn btn-sm" onClick={() => uploadImage(p.id)}><Upload size={12} /></button>
+                    <button className="btn btn-sm" title={t(lang, 'action_upload')} onClick={() => uploadImage(p.id)}><Upload size={12} /></button>
+                    {p.image && (
+                      <button className="btn btn-sm btn-ghost btn-danger" title={t(lang, 'action_clearImage')} onClick={() => updatePanel(p.id, { image: undefined })}>
+                        <X size={12} />
+                      </button>
+                    )}
                     <button className="btn btn-sm btn-ghost" onClick={() => movePanelById(p.id, -1)}><ArrowLeft size={12} /></button>
                     <button className="btn btn-sm btn-ghost" onClick={() => movePanelById(p.id, 1)}><ArrowRight size={12} /></button>
                     <button className="btn btn-sm btn-ghost" onClick={() => duplicatePanel(p)}><Copy size={12} /></button>

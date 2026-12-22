@@ -59,6 +59,22 @@ const REL_COLORS: Record<RelationType, string> = {
 
 const REL_TYPES: RelationType[] = ['ally', 'enemy', 'family', 'romance', 'owns', 'locatedIn', 'member', 'custom'];
 
+const SNAP_RADIUS = 85;
+
+function findNearestNode(nodes: GraphNode[], pt: { x: number; y: number }, excludeId?: string): GraphNode | null {
+  let best: GraphNode | null = null;
+  let bestDist = SNAP_RADIUS;
+  for (const n of nodes) {
+    if (excludeId && n.id === excludeId) continue;
+    const d = Math.hypot(n.x - pt.x, n.y - pt.y);
+    if (d <= bestDist) {
+      bestDist = d;
+      best = n;
+    }
+  }
+  return best;
+}
+
 export function VisualGraphView({
   project,
   lang,
@@ -69,7 +85,12 @@ export function VisualGraphView({
   const { nodes, edges } = project.graph;
   const drawings = project.graph.drawings ?? [];
 
+  // Always mirror latest graph so rapid pointermove events never read stale edges/drawings
+  const graphRef = useRef({ nodes, edges, drawings });
+  graphRef.current = { nodes, edges, drawings };
+
   const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
   const [tool, setTool] = useState<ToolMode>('select');
   const [drawColor, setDrawColor] = useState('#f5b44b');
   const [drawWidth, setDrawWidth] = useState(3);
@@ -81,13 +102,14 @@ export function VisualGraphView({
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{ id: string; startX: number; startY: number; origX: number; origY: number } | null>(null);
+  const panRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
 
   const toStageCoords = (clientX: number, clientY: number) => {
     const rect = stageRef.current?.getBoundingClientRect();
     if (!rect) return { x: clientX, y: clientY };
     return {
-      x: Math.round((clientX - rect.left) / zoom),
-      y: Math.round((clientY - rect.top) / zoom),
+      x: Math.round((clientX - rect.left - pan.x) / zoom),
+      y: Math.round((clientY - rect.top - pan.y) / zoom),
     };
   };
 
@@ -105,7 +127,7 @@ export function VisualGraphView({
       color: s.color || CAT_COLORS[s.category],
       image: s.image,
     };
-    onChangeGraph({ ...project.graph, nodes: [...nodes, node], edges, drawings });
+    onChangeGraph({ nodes: [...nodes, node], edges, drawings });
     setSheetPick('');
   };
 
@@ -140,12 +162,36 @@ export function VisualGraphView({
       const a = (i / Math.max(1, nodes.length)) * Math.PI * 2 - Math.PI / 2;
       return { ...n, x: Math.round(cx + Math.cos(a) * rx), y: Math.round(cy + Math.sin(a) * ry) };
     });
-    onChangeGraph({ nodes: nextNodes, edges, drawings });
+    const byIdNew = new Map(nextNodes.map((n) => [n.id, n]));
+    const nextDrawings = drawings.map((dr) => syncDrawingEndpoints(dr, byIdNew));
+    onChangeGraph({ nodes: nextNodes, edges, drawings: nextDrawings });
+  };
+
+  const syncDrawingEndpoints = (dr: GraphDrawing, nodeMap: Map<string, GraphNode>): GraphDrawing => {
+    if (!dr.fromNodeId && !dr.toNodeId) return dr;
+    const pts = [...dr.points];
+    if (pts.length === 0) return dr;
+    if (dr.fromNodeId) {
+      const fn = nodeMap.get(dr.fromNodeId);
+      if (fn) pts[0] = { x: fn.x, y: fn.y };
+    }
+    if (dr.toNodeId) {
+      const tn = nodeMap.get(dr.toNodeId);
+      if (tn) pts[pts.length - 1] = { x: tn.x, y: tn.y };
+    }
+    return { ...dr, points: pts };
   };
 
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (tool === 'select' || tool === 'connect') {
+    if (tool === 'select') {
       setSelectedEdgeId(null);
+      panRef.current = { startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y };
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
+    if (tool === 'connect') {
+      setSelectedEdgeId(null);
+      setConnectFrom(null);
       return;
     }
     const pt = toStageCoords(e.clientX, e.clientY);
@@ -171,6 +217,7 @@ export function VisualGraphView({
       if (!connectFrom) {
         setConnectFrom(node.id);
       } else if (connectFrom !== node.id) {
+        const cur = graphRef.current;
         const edge: GraphEdge = {
           id: `ge_${Date.now().toString(36)}`,
           fromId: connectFrom,
@@ -179,7 +226,7 @@ export function VisualGraphView({
           relationType: 'ally',
           color: REL_COLORS.ally,
         };
-        onChangeGraph({ nodes, edges: [...edges, edge], drawings });
+        onChangeGraph({ nodes: cur.nodes, edges: [...cur.edges, edge], drawings: cur.drawings });
         setConnectFrom(null);
         setSelectedEdgeId(edge.id);
       } else {
@@ -201,68 +248,112 @@ export function VisualGraphView({
       });
       return;
     }
+    if (panRef.current) {
+      const p = panRef.current;
+      setPan({ x: Math.round(p.origX + (e.clientX - p.startX)), y: Math.round(p.origY + (e.clientY - p.startY)) });
+      return;
+    }
     const d = dragRef.current;
     if (!d) return;
-    const dx = (e.clientX - d.startX) / zoom;
-    const dy = (e.clientY - d.startY) / zoom;
-    onChangeGraph({
-      nodes: nodes.map((n) => (n.id === d.id ? { ...n, x: Math.round(d.origX + dx), y: Math.round(d.origY + dy) } : n)),
-      edges,
-      drawings,
-    });
+    const cur = graphRef.current;
+    const nx = Math.round(d.origX + (e.clientX - d.startX) / zoom);
+    const ny = Math.round(d.origY + (e.clientY - d.startY) / zoom);
+    const nextNodes = cur.nodes.map((n) => (n.id === d.id ? { ...n, x: nx, y: ny } : n));
+    const nodeMap = new Map(nextNodes.map((n) => [n.id, n]));
+    const nextDrawings = cur.drawings.map((dr) =>
+      dr.fromNodeId === d.id || dr.toNodeId === d.id ? syncDrawingEndpoints(dr, nodeMap) : dr
+    );
+    onChangeGraph({ nodes: nextNodes, edges: cur.edges, drawings: nextDrawings });
   };
 
   const handlePointerUp = () => {
     if (activeStroke) {
       if (activeStroke.points.length >= 2) {
-        onChangeGraph({ nodes, edges, drawings: [...drawings, activeStroke] });
+        const cur = graphRef.current;
+        let finalized: GraphDrawing = activeStroke;
+        // Anchor arrow/freehand endpoints to nearby nodes so they follow nodes when dragged!
+        if (activeStroke.kind === 'arrow' || activeStroke.kind === 'freehand') {
+          const pts = [...activeStroke.points];
+          const fromNode = findNearestNode(cur.nodes, pts[0]);
+          const toNode = findNearestNode(cur.nodes, pts[pts.length - 1], fromNode?.id);
+          if (fromNode) pts[0] = { x: fromNode.x, y: fromNode.y };
+          if (toNode) pts[pts.length - 1] = { x: toNode.x, y: toNode.y };
+          finalized = {
+            ...activeStroke,
+            points: pts,
+            fromNodeId: fromNode?.id,
+            toNodeId: toNode?.id,
+          };
+        }
+        onChangeGraph({ nodes: cur.nodes, edges: cur.edges, drawings: [...cur.drawings, finalized] });
       }
       setActiveStroke(null);
     }
     dragRef.current = null;
+    panRef.current = null;
   };
 
   const deleteNode = (id: string) => {
     onChangeGraph({
       nodes: nodes.filter((n) => n.id !== id),
       edges: edges.filter((e) => e.fromId !== id && e.toId !== id),
-      drawings,
+      drawings: drawings.map((dr) => ({
+        ...dr,
+        fromNodeId: dr.fromNodeId === id ? undefined : dr.fromNodeId,
+        toNodeId: dr.toNodeId === id ? undefined : dr.toNodeId,
+      })),
     });
   };
 
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+
   const renderDrawing = (d: GraphDrawing) => {
-    if (d.kind === 'freehand' && d.points.length >= 2) {
-      return <polyline key={d.id} points={d.points.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke={d.color} strokeWidth={d.width} strokeLinecap="round" strokeLinejoin="round" />;
-    }
-    if (d.kind === 'arrow' && d.points.length >= 2) {
-      const a = d.points[0];
-      const b = d.points[d.points.length - 1];
-      const ang = Math.atan2(b.y - a.y, b.x - a.x);
-      const head = 12 + d.width * 2;
-      const hx1 = b.x - head * Math.cos(ang - Math.PI / 6);
-      const hy1 = b.y - head * Math.sin(ang - Math.PI / 6);
-      const hx2 = b.x - head * Math.cos(ang + Math.PI / 6);
-      const hy2 = b.y - head * Math.sin(ang + Math.PI / 6);
+    const resolved = syncDrawingEndpoints(d, byId);
+    if (resolved.kind === 'freehand' && resolved.points.length >= 2) {
       return (
-        <g key={d.id}>
-          <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={d.color} strokeWidth={d.width} strokeLinecap="round" />
-          <polygon points={`${b.x},${b.y} ${hx1},${hy1} ${hx2},${hy2}`} fill={d.color} />
+        <polyline
+          key={resolved.id}
+          points={resolved.points.map((p) => `${p.x},${p.y}`).join(' ')}
+          fill="none"
+          stroke={resolved.color}
+          strokeWidth={resolved.width}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      );
+    }
+    if (resolved.kind === 'arrow' && resolved.points.length >= 2) {
+      const a = resolved.points[0];
+      const b = resolved.points[resolved.points.length - 1];
+      const ang = Math.atan2(b.y - a.y, b.x - a.x);
+      const head = 12 + resolved.width * 2;
+      // Shorten line tip slightly when attached to a node so arrowhead stays visible around node pill
+      const tipDist = resolved.toNodeId ? 44 : 0;
+      const ex = b.x - Math.cos(ang) * tipDist;
+      const ey = b.y - Math.sin(ang) * tipDist;
+      const hx1 = ex - head * Math.cos(ang - Math.PI / 6);
+      const hy1 = ey - head * Math.sin(ang - Math.PI / 6);
+      const hx2 = ex - head * Math.cos(ang + Math.PI / 6);
+      const hy2 = ey - head * Math.sin(ang + Math.PI / 6);
+      return (
+        <g key={resolved.id}>
+          <line x1={a.x} y1={a.y} x2={ex} y2={ey} stroke={resolved.color} strokeWidth={resolved.width} strokeLinecap="round" />
+          <polygon points={`${ex},${ey} ${hx1},${hy1} ${hx2},${hy2}`} fill={resolved.color} />
         </g>
       );
     }
-    if (d.kind === 'box' && d.points.length >= 2) {
-      const a = d.points[0];
-      const b = d.points[d.points.length - 1];
-      return <rect key={d.id} x={Math.min(a.x, b.x)} y={Math.min(a.y, b.y)} width={Math.abs(b.x - a.x)} height={Math.abs(b.y - a.y)} rx={12} fill={`${d.color}18`} stroke={d.color} strokeWidth={d.width} strokeDasharray="7 5" />;
+    if (resolved.kind === 'box' && resolved.points.length >= 2) {
+      const a = resolved.points[0];
+      const b = resolved.points[resolved.points.length - 1];
+      return <rect key={resolved.id} x={Math.min(a.x, b.x)} y={Math.min(a.y, b.y)} width={Math.abs(b.x - a.x)} height={Math.abs(b.y - a.y)} rx={12} fill={`${resolved.color}18`} stroke={resolved.color} strokeWidth={resolved.width} strokeDasharray="7 5" />;
     }
-    if (d.kind === 'text' && d.points[0] && d.text) {
-      return <text key={d.id} x={d.points[0].x} y={d.points[0].y} fill={d.color} fontSize={14} fontWeight={700}>{d.text}</text>;
+    if (resolved.kind === 'text' && resolved.points[0] && resolved.text) {
+      return <text key={resolved.id} x={resolved.points[0].x} y={resolved.points[0].y} fill={resolved.color} fontSize={14} fontWeight={700}>{resolved.text}</text>;
     }
     return null;
   };
 
   const selectedEdge = edges.find((e) => e.id === selectedEdgeId);
-  const byId = new Map(nodes.map((n) => [n.id, n]));
   const sq = search.trim().toLowerCase();
 
   return (
@@ -284,9 +375,10 @@ export function VisualGraphView({
           </select>
           <button className="btn btn-sm" onClick={addAllSheets}><Plus size={13} /> {t(lang, 'graph_addAll')}</button>
           <button className="btn btn-sm" onClick={autoLayout}><LayoutGrid size={13} /> {t(lang, 'graph_autoLayout')}</button>
-          <button className="btn btn-sm btn-icon" onClick={() => setZoom((z) => Math.max(0.5, z - 0.1))}><ZoomOut size={13} /></button>
-          <button className="btn btn-sm btn-icon" onClick={() => setZoom(1)}><RotateCcw size={13} /></button>
-          <button className="btn btn-sm btn-icon" onClick={() => setZoom((z) => Math.min(2, z + 0.1))}><ZoomIn size={13} /></button>
+          <button className="btn btn-sm btn-icon" onClick={() => setZoom((z) => Math.max(0.4, +(z - 0.1).toFixed(2)))}><ZoomOut size={13} /></button>
+          <span style={{ fontSize: 11.5, minWidth: 38, textAlign: 'center', color: 'var(--text-muted)' }}>{Math.round(zoom * 100)}%</span>
+          <button className="btn btn-sm btn-icon" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}><RotateCcw size={13} /></button>
+          <button className="btn btn-sm btn-icon" onClick={() => setZoom((z) => Math.min(2.2, +(z + 0.1).toFixed(2)))}><ZoomIn size={13} /></button>
           <button className="btn btn-sm" onClick={onExportSvg}><FileDown size={13} /> SVG</button>
         </div>
       </div>
@@ -318,18 +410,18 @@ export function VisualGraphView({
       <div
         ref={stageRef}
         className="graph-stage"
-        style={{ cursor: tool === 'select' ? 'default' : 'crosshair' }}
+        style={{ cursor: tool === 'select' ? 'grab' : 'crosshair' }}
         onPointerDown={handleStagePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
       >
-        <div style={{ position: 'absolute', inset: 0, transform: `scale(${zoom})`, transformOrigin: '0 0' }}>
-          <svg style={{ position: 'absolute', inset: 0, width: 2400, height: 1600, overflow: 'visible', pointerEvents: 'none' }}>
+        <div style={{ position: 'absolute', inset: 0, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: '0 0' }}>
+          <svg style={{ position: 'absolute', inset: 0, width: 2600, height: 1800, overflow: 'visible', pointerEvents: 'none' }}>
             {drawings.map(renderDrawing)}
             {activeStroke && renderDrawing(activeStroke)}
           </svg>
 
-          <svg style={{ position: 'absolute', inset: 0, width: 2400, height: 1600, overflow: 'visible' }}>
+          <svg style={{ position: 'absolute', inset: 0, width: 2600, height: 1800, overflow: 'visible' }}>
             {edges.map((e) => {
               const a = byId.get(e.fromId);
               const b = byId.get(e.toId);
@@ -339,9 +431,9 @@ export function VisualGraphView({
               const isSel = selectedEdgeId === e.id;
               return (
                 <g key={e.id} style={{ cursor: 'pointer' }} onClick={(ev) => { ev.stopPropagation(); setSelectedEdgeId(e.id); }}>
-                  <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={14} />
-                  <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={e.color} strokeWidth={isSel ? 3.5 : 2.2} strokeDasharray={e.relationType === 'enemy' ? '6 4' : undefined} />
-                  <rect x={mx - 58} y={my - 11} width={116} height={22} rx={11} fill="#151923" stroke={isSel ? '#f5b44b' : e.color} strokeWidth={1.2} />
+                  <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={16} />
+                  <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={e.color} strokeWidth={isSel ? 3.5 : 2.4} strokeDasharray={e.relationType === 'enemy' ? '6 4' : undefined} />
+                  <rect x={mx - 62} y={my - 11} width={124} height={22} rx={11} fill="#151923" stroke={isSel ? '#f5b44b' : e.color} strokeWidth={1.3} />
                   <text x={mx} y={my + 4} fill="#e6eaf2" fontSize={10.5} fontWeight={600} textAnchor="middle">{e.label.slice(0, 18)}</text>
                 </g>
               );

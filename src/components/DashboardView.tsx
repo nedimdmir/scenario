@@ -174,6 +174,11 @@ export function DashboardView({
               <button className="btn btn-sm" onClick={uploadCover} style={{ background: 'rgba(15,17,23,0.75)', color: '#fff', borderColor: 'rgba(255,255,255,0.22)' }}>
                 <Upload size={13} /> {t(lang, 'wiz_cover')}
               </button>
+              {project.coverImage && (
+                <button className="btn btn-sm btn-danger" onClick={() => onChangeMeta({ coverImage: undefined })} style={{ background: 'rgba(15,17,23,0.75)', borderColor: 'rgba(239,68,68,0.45)' }}>
+                  {t(lang, 'action_clearImage')}
+                </button>
+              )}
             </div>
           </div>
         </div>

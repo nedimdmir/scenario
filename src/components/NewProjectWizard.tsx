@@ -419,6 +419,11 @@ export function NewProjectWizard({ lang, onClose, onCreate }: Props) {
                       </>
                     )}
                   </button>
+                  {coverImage && (
+                    <button type="button" className="btn btn-sm btn-danger" style={{ marginTop: 6, width: '100%', justifyContent: 'center' }} onClick={() => setCoverImage(undefined)}>
+                      <X size={12} /> {t(lang, 'action_clearImage')}
+                    </button>
+                  )}
                 </div>
               </div>
               <div>
@@ -487,30 +492,41 @@ export function NewProjectWizard({ lang, onClose, onCreate }: Props) {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {characters.map((c) => (
                   <div key={c.id} className="card" style={{ padding: 10, display: 'flex', gap: 12, alignItems: 'center' }}>
-                    <button
-                      type="button"
-                      onClick={() => uploadCharImg(c.id)}
-                      style={{
-                        width: 56,
-                        height: 56,
-                        borderRadius: 10,
-                        overflow: 'hidden',
-                        border: '1px solid var(--border)',
-                        background: 'var(--bg-elev)',
-                        padding: 0,
-                        flexShrink: 0,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                      title={t(lang, 'action_upload')}
-                    >
-                      {c.image ? (
-                        <img src={c.image} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      ) : (
-                        <User size={22} color="var(--text-dim)" />
+                    <div style={{ position: 'relative', flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        onClick={() => uploadCharImg(c.id)}
+                        style={{
+                          width: 56,
+                          height: 56,
+                          borderRadius: 10,
+                          overflow: 'hidden',
+                          border: '1px solid var(--border)',
+                          background: 'var(--bg-elev)',
+                          padding: 0,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                        title={t(lang, 'action_upload')}
+                      >
+                        {c.image ? (
+                          <img src={c.image} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        ) : (
+                          <User size={22} color="var(--text-dim)" />
+                        )}
+                      </button>
+                      {c.image && (
+                        <button
+                          type="button"
+                          title={t(lang, 'action_clearImage')}
+                          onClick={() => setCharacters((prev) => prev.map((x) => (x.id === c.id ? { ...x, image: undefined } : x)))}
+                          style={{ position: 'absolute', top: -6, right: -6, width: 18, height: 18, borderRadius: '50%', border: 'none', background: '#ef4444', color: '#fff', fontSize: 11, lineHeight: 1, padding: 0 }}
+                        >
+                          ×
+                        </button>
                       )}
-                    </button>
+                    </div>
                     <div style={{ flex: 1, display: 'grid', gridTemplateColumns: '1fr 1fr 2fr', gap: 8 }}>
                       <input
                         className="input"

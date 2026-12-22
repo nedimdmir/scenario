@@ -158,6 +158,10 @@ pub fn vault_dir(base_data_dir: &Path) -> Result<PathBuf, String> {
 }
 
 fn index_path(dir: &Path) -> PathBuf {
+    dir.join("index.scnidx")
+}
+
+fn legacy_index_path(dir: &Path) -> PathBuf {
     dir.join("index.json")
 }
 
@@ -281,11 +285,24 @@ pub fn extract_summary(
 }
 
 pub fn load_index(dir: &Path) -> Vec<ProjectSummary> {
-    let p = index_path(dir);
-    let mut items: Vec<ProjectSummary> = fs::read_to_string(&p)
-        .ok()
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default();
+    let encrypted_p = index_path(dir);
+    let legacy_p = legacy_index_path(dir);
+    let mut items: Vec<ProjectSummary> = if encrypted_p.exists() {
+        fs::read(&encrypted_p)
+            .ok()
+            .and_then(|blob| open_sealed_project(&blob, None).ok())
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default()
+    } else if legacy_p.exists() {
+        let migrated: Vec<ProjectSummary> = fs::read_to_string(&legacy_p)
+            .ok()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+        let _ = save_index(dir, &migrated);
+        migrated
+    } else {
+        Vec::new()
+    };
 
     // Filter out orphaned index rows whose .scnproj file no longer exists.
     items.retain(|item| {
@@ -299,8 +316,14 @@ pub fn load_index(dir: &Path) -> Vec<ProjectSummary> {
 }
 
 pub fn save_index(dir: &Path, items: &[ProjectSummary]) -> Result<(), String> {
-    let json = serde_json::to_string_pretty(items).map_err(|e| format!("INDEX_JSON_ERROR: {e}"))?;
-    fs::write(index_path(dir), json).map_err(|e| format!("INDEX_WRITE_ERROR: {e}"))
+    let json = serde_json::to_string(items).map_err(|e| format!("INDEX_JSON_ERROR: {e}"))?;
+    let sealed = seal_project(json.as_bytes(), None)?;
+    fs::write(index_path(dir), sealed).map_err(|e| format!("INDEX_WRITE_ERROR: {e}"))?;
+    let legacy_p = legacy_index_path(dir);
+    if legacy_p.exists() {
+        let _ = fs::remove_file(legacy_p);
+    }
+    Ok(())
 }
 
 pub fn upsert_summary(dir: &Path, summary: ProjectSummary) -> Result<(), String> {
@@ -391,5 +414,42 @@ mod tests {
             open_sealed_project(&sealed, Some("pw123")).unwrap_err(),
             "WRONG_PASSWORD"
         );
+    }
+
+    #[test]
+    fn index_is_stored_encrypted_and_migrates_legacy() {
+        let dir = std::env::temp_dir().join(format!(
+            "scn_vault_idx_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+
+        let proj_json = r#"{"id":"p_idx","title":"Hidden Vault Title","coverImage":"data:image/png;base64,SECRETCOVER","script":[],"chapters":[],"sheets":[],"storyboard":[]}"#;
+        let _ = save_project_entry(&dir, "p_idx", proj_json, None).unwrap();
+
+        // Encrypted index must exist with SCNP header and hide plaintext title/cover
+        let enc_bytes = fs::read(index_path(&dir)).unwrap();
+        assert_eq!(&enc_bytes[0..4], MAGIC);
+        let lossy = String::from_utf8_lossy(&enc_bytes);
+        assert!(!lossy.contains("Hidden Vault Title"));
+        assert!(!lossy.contains("SECRETCOVER"));
+
+        // Legacy migration test
+        let loaded_before = load_index(&dir);
+        assert_eq!(loaded_before.len(), 1);
+        let legacy_json = serde_json::to_string(&loaded_before).unwrap();
+        fs::remove_file(index_path(&dir)).unwrap();
+        fs::write(legacy_index_path(&dir), legacy_json).unwrap();
+
+        let migrated = load_index(&dir);
+        assert_eq!(migrated.len(), 1);
+        assert_eq!(migrated[0].title, "Hidden Vault Title");
+        assert!(index_path(&dir).exists());
+        assert!(!legacy_index_path(&dir).exists());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

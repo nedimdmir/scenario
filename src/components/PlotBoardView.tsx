@@ -29,6 +29,7 @@ export function PlotBoardView({
 }: Props) {
   const [view, setView] = useState<'cork' | 'matrix'>('cork');
   const [tplId, setTplId] = useState('');
+  const [pendingTplId, setPendingTplId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
 
   const addBeat = (act: 1 | 2 | 3, plotlineId?: string) => {
@@ -64,7 +65,7 @@ export function PlotBoardView({
     onChangePlotlines([...project.plotlines, p]);
   };
 
-  const applyTemplate = (id: string) => {
+  const commitTemplate = (id: string, replace: boolean) => {
     const tpl = STORY_TEMPLATES.find((x) => x.id === id);
     if (!tpl) return;
     const defaultPl = project.plotlines[0]?.id || '';
@@ -74,11 +75,18 @@ export function PlotBoardView({
       plotlineId: defaultPl,
       status: 'draft',
     }));
-    const replace = project.beats.length > 0
-      ? window.confirm(`${t(lang, 'plot_templateReplace')}?\n(${t(lang, 'action_cancel')} = ${t(lang, 'plot_templateAppend')})`)
-      : true;
     onChangeBeats(replace ? generated : [...project.beats, ...generated]);
+    setPendingTplId(null);
     setTplId('');
+  };
+
+  const applyTemplate = (id: string) => {
+    if (!id) return;
+    if (project.beats.length > 0) {
+      setPendingTplId(id);
+    } else {
+      commitTemplate(id, true);
+    }
   };
 
   const scenes = project.script.filter((b) => b.type === 'scene');
@@ -311,6 +319,24 @@ export function PlotBoardView({
           </div>
         )}
       </div>
+
+      {pendingTplId && (
+        <div className="modal-backdrop" onClick={() => { setPendingTplId(null); setTplId(''); }}>
+          <div className="modal-box" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <strong>{t(lang, 'plot_loadTemplate')}</strong>
+            </div>
+            <div className="modal-body" style={{ color: 'var(--text-muted)' }}>
+              {t(lang, 'plot_templateReplace')} / {t(lang, 'plot_templateAppend')}
+            </div>
+            <div className="modal-footer">
+              <button className="btn" onClick={() => { setPendingTplId(null); setTplId(''); }}>{t(lang, 'action_cancel')}</button>
+              <button className="btn" onClick={() => commitTemplate(pendingTplId, false)}>{t(lang, 'plot_templateAppend')}</button>
+              <button className="btn btn-primary" onClick={() => commitTemplate(pendingTplId, true)}>{t(lang, 'plot_templateReplace')}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

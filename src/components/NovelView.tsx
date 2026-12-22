@@ -228,6 +228,14 @@ export function NovelView({
     setMentionRange(null);
   };
 
+  const MENTION_COLORS: Record<Sheet['category'], { fg: string; bg: string }> = {
+    character: { fg: '#b45309', bg: 'rgba(245, 180, 75, 0.22)' },
+    location: { fg: '#047857', bg: 'rgba(16, 185, 129, 0.18)' },
+    item: { fg: '#0369a1', bg: 'rgba(56, 189, 248, 0.20)' },
+    world: { fg: '#7e22ce', bg: 'rgba(168, 85, 247, 0.18)' },
+    lore: { fg: '#c2410c', bg: 'rgba(249, 115, 22, 0.18)' },
+  };
+
   const applyMention = (sheet: Sheet) => {
     if (!mentionRange) return;
     try {
@@ -238,7 +246,14 @@ export function NovelView({
       if (sel) {
         sel.removeAllRanges();
         sel.addRange(range);
-        document.execCommand('insertText', false, sheet.name);
+        const palette = MENTION_COLORS[sheet.category];
+        const fg = sheet.color ? sheet.color : palette.fg;
+        const safeName = sheet.name
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
+        const html = `<span style="color: ${fg}; background-color: ${palette.bg}; font-weight: 600; padding: 1px 5px; border-radius: 4px">${safeName}</span>&#8203;&nbsp;`;
+        document.execCommand('insertHTML', false, html);
         syncHtml();
       }
     } catch {

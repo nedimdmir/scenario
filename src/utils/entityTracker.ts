@@ -46,6 +46,7 @@ const ALLOWED_TAGS = new Set([
 const ALLOWED_STYLES = new Set([
   'text-align', 'color', 'background-color', 'font-family', 'font-size',
   'font-weight', 'font-style', 'text-decoration', 'line-height',
+  'padding', 'border-radius',
 ]);
 
 export function sanitizeRichHtml(html: string): string {

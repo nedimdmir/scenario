@@ -531,6 +531,20 @@ const en = {
   dash_castSpotlight: 'Cast Spotlight',
   dash_storyHealth: 'Story Health & Coverage',
   dash_boardCoverage: 'Storyboard Coverage',
+
+  // v2.2
+  action_clearImage: 'Clear Image',
+  action_replaceImage: 'Replace Image',
+  nav_characters: 'Characters',
+  cd_backToChars: 'Back to Characters',
+  bible_tabDetails: 'Details',
+  bible_tabLinks: 'Links & Gallery',
+  bible_tabUsages: 'Appearances',
+  map_zoomIn: 'Zoom In',
+  map_zoomOut: 'Zoom Out',
+  map_zoomReset: 'Reset Zoom',
+  hub_deleteTitle: 'Delete Project',
+  hub_deleteWarning: 'This encrypted project and all its embedded images will be permanently removed from Scenario Studio.',
 };
 
 export type TranslationKey = keyof typeof en;
@@ -1063,6 +1077,19 @@ const tr: LocaleDict = {
   dash_castSpotlight: 'Öne Çıkan Karakterler',
   dash_storyHealth: 'Hikaye Sağlığı ve Kapsama',
   dash_boardCoverage: 'Storyboard Kapsama',
+
+  action_clearImage: 'Görseli Temizle',
+  action_replaceImage: 'Görseli Değiştir',
+  nav_characters: 'Karakterler',
+  cd_backToChars: 'Karakterlere Dön',
+  bible_tabDetails: 'Detaylar',
+  bible_tabLinks: 'Bağlantılar & Galeri',
+  bible_tabUsages: 'Geçtiği Yerler',
+  map_zoomIn: 'Yakınlaş',
+  map_zoomOut: 'Uzaklaş',
+  map_zoomReset: 'Sıfırla',
+  hub_deleteTitle: 'Projeyi Sil',
+  hub_deleteWarning: 'Bu şifreli proje ve içerisindeki tüm gömülü görseller Scenario Studio kasasından kalıcı olarak silinecek.',
 };
 
 const de: LocaleDict = {
@@ -1341,6 +1368,10 @@ const de: LocaleDict = {
   usage_firstSeen: 'Erster Auftritt',
   script_stages: 'Schreibphasen',
   dash_continueWriting: 'Weiterschreiben',
+  nav_characters: 'Figuren',
+  cd_backToChars: 'Zurück zu Figuren',
+  action_clearImage: 'Bild entfernen',
+  hub_deleteTitle: 'Projekt löschen',
 };
 
 const es: LocaleDict = {
@@ -1549,6 +1580,10 @@ const es: LocaleDict = {
   usage_firstSeen: 'Primera Aparición',
   script_stages: 'Etapas de Escritura',
   dash_continueWriting: 'Seguir Escribiendo',
+  nav_characters: 'Personajes',
+  cd_backToChars: 'Volver a Personajes',
+  action_clearImage: 'Quitar Imagen',
+  hub_deleteTitle: 'Eliminar Proyecto',
 };
 
 const fr: LocaleDict = {
@@ -1757,6 +1792,10 @@ const fr: LocaleDict = {
   usage_firstSeen: 'Première Apparition',
   script_stages: 'Étapes d’écriture',
   dash_continueWriting: 'Continuer à écrire',
+  nav_characters: 'Personnages',
+  cd_backToChars: 'Retour aux Personnages',
+  action_clearImage: 'Supprimer Image',
+  hub_deleteTitle: 'Supprimer le Projet',
 };
 
 export const LOCALES: Record<LanguageCode, LocaleDict> = {

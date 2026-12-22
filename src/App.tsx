@@ -19,6 +19,7 @@ import {
   Save,
   Search,
   Sun,
+  Users,
 } from 'lucide-react';
 import type { EntityUsage, Language, NavSection, Project, ProjectSnapshot, ProjectSummary } from './types/project';
 import { LANGUAGE_OPTIONS, t } from './i18n';
@@ -96,6 +97,7 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [showLangWelcome, setShowLangWelcome] = useState(() => !hasChosenLanguage());
   const [jumpTarget, setJumpTarget] = useState<{ section: NavSection; targetId: string } | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{ title: string; message: string; onConfirm: () => void } | null>(null);
 
   const lang: Language = project?.language || uiLang;
 
@@ -266,15 +268,20 @@ export default function App() {
 
   const handleRestoreSnapshot = (snap: ProjectSnapshot) => {
     if (!project) return;
-    if (!window.confirm(t(lang, 'action_confirmReplace'))) return;
-    updateProject({
-      script: structuredClone(snap.script),
-      chapters: structuredClone(snap.chapters),
-      sheets: structuredClone(snap.sheets),
-      storyboard: structuredClone(snap.storyboard),
-      beats: structuredClone(snap.beats),
+    setConfirmAction({
+      title: t(lang, 'snap_restore'),
+      message: t(lang, 'action_confirmReplace'),
+      onConfirm: () => {
+        updateProject({
+          script: structuredClone(snap.script),
+          chapters: structuredClone(snap.chapters),
+          sheets: structuredClone(snap.sheets),
+          storyboard: structuredClone(snap.storyboard),
+          beats: structuredClone(snap.beats),
+        });
+        notify(t(lang, 'snap_restored'));
+      },
     });
-    notify(t(lang, 'snap_restored'));
   };
 
   const handleDeleteSnapshot = (id: string) => {
@@ -344,7 +351,33 @@ export default function App() {
             }}
           />
         )}
-        {toast && <div className="toast">{toast}</div>}
+        {confirmAction && (
+        <div className="modal-backdrop" onClick={() => setConfirmAction(null)}>
+          <div className="modal-box" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <strong>{confirmAction.title}</strong>
+            </div>
+            <div className="modal-body" style={{ color: 'var(--text-muted)', lineHeight: 1.5 }}>
+              {confirmAction.message}
+            </div>
+            <div className="modal-footer">
+              <button className="btn" onClick={() => setConfirmAction(null)}>{t(lang, 'action_cancel')}</button>
+              <button
+                className="btn btn-primary"
+                onClick={() => {
+                  const fn = confirmAction.onConfirm;
+                  setConfirmAction(null);
+                  fn();
+                }}
+              >
+                {t(lang, 'action_yes')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {toast && <div className="toast">{toast}</div>}
       </>
     );
   }
@@ -434,11 +467,16 @@ export default function App() {
   };
 
   const handleConvertBookToScreenplay = () => {
-    if (!window.confirm(t(lang, 'convert_confirmReplace'))) return;
-    const blocks = convertBookToScreenplay(project);
-    updateProject({ script: blocks });
-    setSection('screenplay');
-    notify(`${t(lang, 'convert_done')} (${blocks.length})`);
+    setConfirmAction({
+      title: t(lang, 'convert_bookToScript'),
+      message: t(lang, 'convert_confirmReplace'),
+      onConfirm: () => {
+        const blocks = convertBookToScreenplay(project);
+        updateProject({ script: blocks });
+        setSection('screenplay');
+        notify(`${t(lang, 'convert_done')} (${blocks.length})`);
+      },
+    });
   };
 
   const navItems: { id: NavSection; icon: React.ReactNode; label: string; count?: number; dim?: boolean }[] = [
@@ -447,7 +485,7 @@ export default function App() {
     { id: 'novel', icon: <BookOpen size={17} />, label: t(lang, 'nav_novel'), count: project.chapters.length, dim: project.type === 'screenplay' },
     { id: 'storyboard', icon: <Film size={17} />, label: t(lang, 'nav_storyboard'), count: project.storyboard.length },
     { id: 'sheets', icon: <Layers size={17} />, label: t(lang, 'nav_sheets'), count: project.sheets.length },
-    { id: 'characterDesigner', icon: <Palette size={17} />, label: t(lang, 'nav_charDesigner'), count: project.sheets.filter((s) => s.category === 'character').length },
+    { id: 'characters', icon: <Users size={17} />, label: t(lang, 'nav_characters'), count: project.sheets.filter((s) => s.category === 'character').length },
     { id: 'graph', icon: <Network size={17} />, label: t(lang, 'nav_graph'), count: project.graph.nodes.length },
     { id: 'worldmap', icon: <Globe size={17} />, label: t(lang, 'nav_worldmap') },
     { id: 'plot', icon: <Kanban size={17} />, label: t(lang, 'nav_plot'), count: project.beats.length },
@@ -628,6 +666,20 @@ export default function App() {
             <BibleSheetsView
               project={project}
               lang={lang}
+              mode="all"
+              selectedSheetId={selectedSheetId}
+              onSelectSheet={setSelectedSheetId}
+              onChangeSheets={(sheets) => updateProject({ sheets })}
+              onDesignCharacter={designCharacter}
+              onExportBibleDocx={exportActions.docxBible}
+              onJumpToUsage={handleJumpToUsage}
+            />
+          )}
+          {section === 'characters' && (
+            <BibleSheetsView
+              project={project}
+              lang={lang}
+              mode="characters"
               selectedSheetId={selectedSheetId}
               onSelectSheet={setSelectedSheetId}
               onChangeSheets={(sheets) => updateProject({ sheets })}
@@ -643,6 +695,7 @@ export default function App() {
               selectedSheetId={selectedSheetId}
               onSelectSheet={setSelectedSheetId}
               onChangeSheets={(sheets) => updateProject({ sheets })}
+              onBackToCharacters={() => setSection('characters')}
               onNotify={notify}
             />
           )}
@@ -693,6 +746,32 @@ export default function App() {
           onNavigate={setSection}
           onOpenSheet={openSheet}
         />
+      )}
+
+      {confirmAction && (
+        <div className="modal-backdrop" onClick={() => setConfirmAction(null)}>
+          <div className="modal-box" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <strong>{confirmAction.title}</strong>
+            </div>
+            <div className="modal-body" style={{ color: 'var(--text-muted)', lineHeight: 1.5 }}>
+              {confirmAction.message}
+            </div>
+            <div className="modal-footer">
+              <button className="btn" onClick={() => setConfirmAction(null)}>{t(lang, 'action_cancel')}</button>
+              <button
+                className="btn btn-primary"
+                onClick={() => {
+                  const fn = confirmAction.onConfirm;
+                  setConfirmAction(null);
+                  fn();
+                }}
+              >
+                {t(lang, 'action_yes')}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {toast && <div className="toast">{toast}</div>}

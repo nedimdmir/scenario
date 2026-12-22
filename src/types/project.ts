@@ -145,6 +145,8 @@ export interface GraphDrawing {
   width: number;
   points: { x: number; y: number }[];
   text?: string;
+  fromNodeId?: string;
+  toNodeId?: string;
 }
 
 export interface EntityUsage {
@@ -277,6 +279,7 @@ export type NavSection =
   | 'novel'
   | 'storyboard'
   | 'sheets'
+  | 'characters'
   | 'characterDesigner'
   | 'graph'
   | 'worldmap'

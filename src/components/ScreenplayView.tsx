@@ -495,6 +495,11 @@ export function ScreenplayView({
               const isFocused = focusId === block.id;
               const suggs = getSuggestions(block);
               const scNum = block.type === 'scene' ? sceneNumMap.get(block.id) : undefined;
+              const matchedChar = block.type === 'character' && block.text.trim()
+                ? project.sheets.find(
+                    (s) => s.category === 'character' && s.name.toLocaleUpperCase(lang === 'tr' ? 'tr-TR' : 'en-US') === block.text.trim().toLocaleUpperCase(lang === 'tr' ? 'tr-TR' : 'en-US')
+                  )
+                : undefined;
 
               return (
                 <div key={block.id} className={`script-block-row ${isFocused ? 'focused' : ''}`}>
@@ -502,6 +507,19 @@ export function ScreenplayView({
                     <span style={{ position: 'absolute', left: -38, top: 18, fontSize: 11, fontWeight: 700, color: '#94a3b8' }}>
                       {scNum}
                     </span>
+                  )}
+                  {matchedChar && (
+                    <span
+                      style={{
+                        position: 'absolute',
+                        left: '31%',
+                        top: 20,
+                        width: 8,
+                        height: 8,
+                        borderRadius: '50%',
+                        background: matchedChar.color || '#b45309',
+                      }}
+                    />
                   )}
                   <div className="script-block-meta" style={{ left: showSceneNums && scNum ? -78 : -50 }}>
                     <button className="script-block-type-pill" onClick={() => cycleType(block, 1)} title={t(lang, `script_block_${block.type}` as const)}>
@@ -515,6 +533,7 @@ export function ScreenplayView({
                     ref={(el) => { inputRefs.current[block.id] = el; }}
                     rows={1}
                     className={`script-input type-${block.type}`}
+                    style={matchedChar ? { color: matchedChar.color || '#b45309' } : undefined}
                     value={block.text}
                     placeholder={t(lang, `script_placeholder_${block.type}` as const)}
                     onFocus={() => { setFocusId(block.id); setSuggDismissed(false); }}

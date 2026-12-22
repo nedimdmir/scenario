@@ -207,11 +207,13 @@ test('character SVG builder generates valid SVG markup', () => {
 });
 
 test('rich HTML sanitizer strips scripts and preserves safe styles', () => {
-  const dirty = '<p style="text-align: center; color: #ff0000" onclick="alert(1)">Hello <script>evil()</script><strong>World</strong></p>';
+  const dirty = '<p style="text-align: center; color: #ff0000" onclick="alert(1)">Hello <script>evil()</script><span style="color: #b45309; background-color: rgba(245,180,75,0.2); padding: 1px 5px; border-radius: 4px"><strong>World</strong></span></p>';
   const clean = sanitizeRichHtml(dirty);
   assert.ok(!clean.includes('<script>'));
   assert.ok(!clean.includes('onclick'));
   assert.ok(clean.includes('text-align: center'));
+  assert.ok(clean.includes('padding: 1px 5px'));
+  assert.ok(clean.includes('border-radius: 4px'));
   assert.ok(clean.includes('<strong>World</strong>'));
   assert.equal(stripHtml(clean), 'Hello World');
   assert.equal(countWords(dirty), 2);

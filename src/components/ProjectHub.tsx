@@ -65,6 +65,7 @@ export function ProjectHub({
   const [pw, setPw] = useState('');
   const [pwError, setPwError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ProjectSummary | null>(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -298,10 +299,9 @@ export function ProjectHub({
                     <button
                       className="btn btn-sm btn-icon btn-danger"
                       title={t(lang, 'action_delete')}
-                      onClick={() => {
-                        if (window.confirm(t(lang, 'action_confirmDelete'))) {
-                          onDeleteProject(p.id);
-                        }
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDeleteTarget(p);
                       }}
                     >
                       <Trash2 size={13} />
@@ -313,6 +313,41 @@ export function ProjectHub({
           </div>
         )}
       </div>
+
+      {deleteTarget && (
+        <div className="modal-backdrop" onClick={() => setDeleteTarget(null)}>
+          <div className="modal-box" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <strong style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--danger)' }}>
+                <Trash2 size={16} /> {t(lang, 'hub_deleteTitle')}
+              </strong>
+              <button className="btn btn-ghost btn-icon" onClick={() => setDeleteTarget(null)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ fontSize: 15, fontWeight: 700 }}>"{deleteTarget.title}"</div>
+              <p style={{ margin: 0, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                {t(lang, 'hub_deleteWarning')}
+              </p>
+            </div>
+            <div className="modal-footer">
+              <button className="btn" onClick={() => setDeleteTarget(null)}>{t(lang, 'action_cancel')}</button>
+              <button
+                className="btn btn-danger"
+                style={{ background: 'rgba(239, 68, 68, 0.16)', borderColor: 'rgba(239, 68, 68, 0.5)' }}
+                onClick={async () => {
+                  const id = deleteTarget.id;
+                  setDeleteTarget(null);
+                  await onDeleteProject(id);
+                }}
+              >
+                <Trash2 size={14} /> {t(lang, 'action_delete')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {unlockModal && (
         <div className="modal-backdrop" onClick={() => setUnlockModal(null)}>

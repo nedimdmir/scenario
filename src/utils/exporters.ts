@@ -474,24 +474,33 @@ export function exportGraphSvg(project: Project): string {
 
   const drawingsSvg = (project.graph.drawings ?? [])
     .map((d) => {
-      if (d.kind === 'freehand' && d.points.length >= 2) {
-        const pts = d.points.map((p) => `${p.x},${p.y}`).join(' ');
-        return `<polyline points="${pts}" fill="none" stroke="${escapeXml(d.color)}" stroke-width="${d.width}" stroke-linecap="round" stroke-linejoin="round" />`;
+      const pts = [...d.points];
+      if (d.fromNodeId && pts[0]) {
+        const fn = byId.get(d.fromNodeId);
+        if (fn) pts[0] = { x: fn.x, y: fn.y };
       }
-      if (d.kind === 'arrow' && d.points.length >= 2) {
-        const a = d.points[0];
-        const b = d.points[d.points.length - 1];
+      if (d.toNodeId && pts.length > 0) {
+        const tn = byId.get(d.toNodeId);
+        if (tn) pts[pts.length - 1] = { x: tn.x, y: tn.y };
+      }
+      if (d.kind === 'freehand' && pts.length >= 2) {
+        const pStr = pts.map((p) => `${p.x},${p.y}`).join(' ');
+        return `<polyline points="${pStr}" fill="none" stroke="${escapeXml(d.color)}" stroke-width="${d.width}" stroke-linecap="round" stroke-linejoin="round" />`;
+      }
+      if (d.kind === 'arrow' && pts.length >= 2) {
+        const a = pts[0];
+        const b = pts[pts.length - 1];
         return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${escapeXml(d.color)}" stroke-width="${d.width}" />`;
       }
-      if (d.kind === 'box' && d.points.length >= 2) {
-        const a = d.points[0];
-        const b = d.points[d.points.length - 1];
+      if (d.kind === 'box' && pts.length >= 2) {
+        const a = pts[0];
+        const b = pts[pts.length - 1];
         const x = Math.min(a.x, b.x);
         const y = Math.min(a.y, b.y);
         return `<rect x="${x}" y="${y}" width="${Math.abs(b.x - a.x)}" height="${Math.abs(b.y - a.y)}" rx="10" fill="none" stroke="${escapeXml(d.color)}" stroke-width="${d.width}" stroke-dasharray="6 4" />`;
       }
-      if (d.kind === 'text' && d.points[0] && d.text) {
-        return `<text x="${d.points[0].x}" y="${d.points[0].y}" fill="${escapeXml(d.color)}" font-size="14" font-weight="600" font-family="sans-serif">${escapeXml(d.text)}</text>`;
+      if (d.kind === 'text' && pts[0] && d.text) {
+        return `<text x="${pts[0].x}" y="${pts[0].y}" fill="${escapeXml(d.color)}" font-size="14" font-weight="600" font-family="sans-serif">${escapeXml(d.text)}</text>`;
       }
       return '';
     })

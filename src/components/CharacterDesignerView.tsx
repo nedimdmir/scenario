@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Pencil, Plus, Save, Search, User } from 'lucide-react';
+import { ArrowLeft, Pencil, Plus, Save, Search, Upload, User, X } from 'lucide-react';
 import type { CharacterDesign, Language, Project, Sheet } from '../types/project';
 import { t } from '../i18n';
 import { characterSvgToDataUrl, defaultCharacterDesign, renderCharacterSvg } from '../utils/characterSvg';
+import { pickImageFile } from '../utils/storage';
 import { SketchModal } from './SketchModal';
 
 interface Props {
@@ -11,6 +12,7 @@ interface Props {
   selectedSheetId: string | null;
   onSelectSheet: (id: string) => void;
   onChangeSheets: (sheets: Sheet[]) => void;
+  onBackToCharacters?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -73,6 +75,7 @@ export function CharacterDesignerView({
   selectedSheetId,
   onSelectSheet,
   onChangeSheets,
+  onBackToCharacters,
   onNotify,
 }: Props) {
   const isTr = lang === 'tr';
@@ -126,12 +129,30 @@ export function CharacterDesignerView({
     onSelectSheet(nc.id);
   };
 
+  const uploadPhoto = async () => {
+    if (!active) return;
+    const url = await pickImageFile(960);
+    if (!url) return;
+    onChangeSheets(project.sheets.map((s) => (s.id === active.id ? { ...s, image: url } : s)));
+    onNotify(t(lang, 'action_saved'));
+  };
+
+  const clearPortrait = () => {
+    if (!active) return;
+    onChangeSheets(project.sheets.map((s) => (s.id === active.id ? { ...s, image: undefined } : s)));
+  };
+
   const svgMarkup = useMemo(() => renderCharacterSvg(design), [design]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
       <div className="view-toolbar">
         <div className="toolbar-group">
+          {onBackToCharacters && (
+            <button className="btn btn-sm btn-ghost" onClick={onBackToCharacters}>
+              <ArrowLeft size={14} /> {t(lang, 'cd_backToChars')}
+            </button>
+          )}
           <h2 className="view-title">{t(lang, 'cd_title')}</h2>
           {active && <span className="badge">{active.name}</span>}
         </div>
@@ -141,6 +162,14 @@ export function CharacterDesignerView({
           </button>
           {active && (
             <>
+              <button className="btn btn-sm" onClick={uploadPhoto}>
+                <Upload size={13} /> {t(lang, 'action_upload')}
+              </button>
+              {active.image && (
+                <button className="btn btn-sm btn-danger" onClick={clearPortrait} title={t(lang, 'action_clearImage')}>
+                  <X size={13} /> {t(lang, 'action_clearImage')}
+                </button>
+              )}
               <button className="btn btn-sm" onClick={() => setSketchOpen(true)}>
                 <Pencil size={13} /> {t(lang, 'cd_sketchBtn')}
               </button>
