@@ -48,6 +48,32 @@ export interface GalleryImage {
   caption: string;
 }
 
+export interface CharacterTrait {
+  label: string;
+  value: number; // 0..10
+}
+
+export interface CharacterDesign {
+  build: 'slim' | 'average' | 'athletic' | 'broad';
+  skinColor: string;
+  faceShape: 'oval' | 'angular' | 'round' | 'heart';
+  hairStyle: 'short' | 'long' | 'bob' | 'curly' | 'bun' | 'ponytail' | 'bald' | 'mohawk';
+  hairColor: string;
+  eyeStyle: 'calm' | 'sharp' | 'wide' | 'cyber';
+  eyeColor: string;
+  facialMark: 'none' | 'scar' | 'beard' | 'stubble' | 'glasses' | 'visor' | 'freckles';
+  outfit: 'jacket' | 'coat' | 'armor' | 'robe' | 'suit' | 'tunic' | 'hoodie';
+  outfitPrimary: string;
+  outfitSecondary: string;
+  accessory: 'none' | 'necklace' | 'badge' | 'scarf' | 'headset' | 'crown' | 'cloak';
+  bgStyle: 'studio' | 'amber' | 'cyber' | 'forest' | 'crimson' | 'noir';
+  palette: string[];
+  traits: CharacterTrait[];
+  arcAct1: string;
+  arcAct2: string;
+  arcAct3: string;
+}
+
 export interface Sheet {
   id: string;
   category: SheetCategory;
@@ -61,6 +87,7 @@ export interface Sheet {
   gallery: GalleryImage[];
   linkedIds: string[];
   color?: string;
+  design?: CharacterDesign;
 }
 
 export interface StoryboardPanel {
@@ -154,8 +181,19 @@ export interface BeatCard {
   linkedChapterId?: string;
 }
 
+export interface ProjectSnapshot {
+  id: string;
+  name: string;
+  createdAt: string;
+  script: ScriptBlock[];
+  chapters: Chapter[];
+  sheets: Sheet[];
+  storyboard: StoryboardPanel[];
+  beats: BeatCard[];
+}
+
 export interface Project {
-  schemaVersion: 1;
+  schemaVersion: 2;
   id: string;
   title: string;
   author: string;
@@ -164,6 +202,7 @@ export interface Project {
   type: ProjectType;
   language: Language;
   wordGoal: number;
+  coverImage?: string;
   updatedAt: string;
   script: ScriptBlock[];
   chapters: Chapter[];
@@ -178,6 +217,25 @@ export interface Project {
   moodboard: MoodItem[];
   plotlines: Plotline[];
   beats: BeatCard[];
+  snapshots: ProjectSnapshot[];
+}
+
+export interface ProjectSummary {
+  id: string;
+  title: string;
+  author: string;
+  genre: string;
+  projectType: ProjectType;
+  logline: string;
+  coverImage?: string | null;
+  isLocked: boolean;
+  updatedAt: string;
+  createdAt: string;
+  scenes: number;
+  chapters: number;
+  words: number;
+  sheets: number;
+  shots: number;
 }
 
 export type NavSection =
@@ -186,42 +244,7 @@ export type NavSection =
   | 'novel'
   | 'storyboard'
   | 'sheets'
+  | 'characterDesigner'
   | 'graph'
   | 'worldmap'
   | 'plot';
-
-export interface ScenarioAPI {
-  isElectron: boolean;
-  saveProject: (payload: {
-    content: string;
-    filePath?: string | null;
-    defaultName?: string;
-  }) => Promise<{ canceled: boolean; filePath: string | null }>;
-  saveProjectAs: (payload: {
-    content: string;
-    defaultName?: string;
-  }) => Promise<{ canceled: boolean; filePath: string | null }>;
-  openProject: () => Promise<{
-    canceled: boolean;
-    filePath: string | null;
-    content: string | null;
-  }>;
-  exportText: (payload: {
-    content: string;
-    defaultName: string;
-    filters: { name: string; extensions: string[] }[];
-  }) => Promise<{ canceled: boolean; filePath: string | null }>;
-  importText: (payload?: {
-    filters?: { name: string; extensions: string[] }[];
-  }) => Promise<{
-    canceled: boolean;
-    filePath: string | null;
-    content: string | null;
-  }>;
-  exportPdf: (payload: {
-    html: string;
-    defaultName: string;
-    landscape?: boolean;
-  }) => Promise<{ canceled: boolean; filePath: string | null }>;
-  getAppInfo: () => Promise<{ version: string; platform: string }>;
-}

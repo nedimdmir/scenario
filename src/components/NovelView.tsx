@@ -21,6 +21,7 @@ interface Props {
   lang: Language;
   onChangeChapters: (chapters: Chapter[]) => void;
   onExportMarkdown: () => void;
+  onExportDocx: () => void;
   onExportPdf: () => void;
 }
 
@@ -29,6 +30,7 @@ export function NovelView({
   lang,
   onChangeChapters,
   onExportMarkdown,
+  onExportDocx,
   onExportPdf,
 }: Props) {
   const [activeId, setActiveId] = useState<string>(project.chapters[0]?.id ?? '');
@@ -245,6 +247,9 @@ export function NovelView({
         <div className="toolbar-group">
           <button className="btn btn-sm" onClick={onExportMarkdown}>
             <FileDown size={13} /> .md
+          </button>
+          <button className="btn btn-sm" onClick={onExportDocx}>
+            <FileDown size={13} /> .docx
           </button>
           <button className="btn btn-sm btn-primary" onClick={onExportPdf}>
             <FileDown size={13} /> PDF

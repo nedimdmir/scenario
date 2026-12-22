@@ -1,4 +1,4 @@
-name: Build Cross-Platform Releases
+name: Build Cross-Platform Releases (Rust + Tauri v2)
 
 on:
   push:
@@ -16,14 +16,11 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            cmd: npm run pack:win
-            artifact: windows-portable
+            args: --no-bundle
           - os: macos-latest
-            cmd: npm run pack:mac
-            artifact: macos-app
+            args: ''
           - os: ubuntu-latest
-            cmd: npm run pack:linux
-            artifact: linux-appimage
+            args: ''
 
     runs-on: ${{ matrix.os }}
 
@@ -31,31 +28,46 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Install Linux dependencies (Tauri v2)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Install dependencies
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install npm dependencies
         run: npm install
 
-      - name: Run tests
-        run: npm test
+      - name: Run JS & Rust tests
+        run: |
+          npm test
+          cargo test --manifest-path src-tauri/Cargo.toml
 
-      - name: Build desktop executable
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
-        run: ${{ matrix.cmd }}
+      - name: Build Tauri application
+        run: npx tauri build ${{ matrix.args }}
 
-      - name: Upload release artifact
+      - name: Stage Windows portable executable
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item src-tauri/target/release/scenario-studio.exe release/Scenario-Studio-2.0.0-win-portable.exe
+
+      - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
+          name: scenario-studio-${{ matrix.os }}
           path: |
             release/*.exe
-            release/*.dmg
-            release/*.zip
-            release/*.AppImage
+            src-tauri/target/release/bundle/dmg/*.dmg
+            src-tauri/target/release/bundle/appimage/*.AppImage
           if-no-files-found: warn
 
       - name: Attach to GitHub Release (tags only)
@@ -64,6 +76,5 @@ jobs:
         with:
           files: |
             release/*.exe
-            release/*.dmg
-            release/*.zip
-            release/*.AppImage
+            src-tauri/target/release/bundle/dmg/*.dmg
+            src-tauri/target/release/bundle/appimage/*.AppImage

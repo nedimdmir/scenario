@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BarChart3,
   FileDown,
   FileUp,
   Film,
   Plus,
   Trash2,
+  X,
 } from 'lucide-react';
 import type { Language, Project, ScriptBlock, ScriptBlockType } from '../types/project';
 import { t } from '../i18n';
@@ -18,6 +20,7 @@ interface Props {
   onImportFountain: () => void;
   onExportFountain: () => void;
   onExportFdx: () => void;
+  onExportDocx: () => void;
   onExportPdf: () => void;
 }
 
@@ -57,10 +60,37 @@ export function ScreenplayView({
   onImportFountain,
   onExportFountain,
   onExportFdx,
+  onExportDocx,
   onExportPdf,
 }: Props) {
   const [focusId, setFocusId] = useState<string | null>(project.script[0]?.id ?? null);
+  const [showBreakdown, setShowBreakdown] = useState(false);
   const inputRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
+
+  const breakdown = useMemo(() => {
+    const castCounts = new Map<string, number>();
+    let intCount = 0;
+    let extCount = 0;
+    let dayCount = 0;
+    let nightCount = 0;
+    let currentChar = '';
+    for (const b of project.script) {
+      const txt = b.text.trim().toUpperCase();
+      if (b.type === 'scene') {
+        if (/^(INT\.|İÇ\.|INNEN)/.test(txt)) intCount++;
+        if (/^(EXT\.|DIŞ\.|AUSSEN)/.test(txt)) extCount++;
+        if (/(DAY|GÜNDÜZ|TAG|DÍA|JOUR)/.test(txt)) dayCount++;
+        if (/(NIGHT|GECE|NACHT|NOCHE|NUIT)/.test(txt)) nightCount++;
+        currentChar = '';
+      } else if (b.type === 'character' && txt) {
+        currentChar = txt;
+      } else if (b.type === 'dialogue' && currentChar) {
+        castCounts.set(currentChar, (castCounts.get(currentChar) || 0) + 1);
+      }
+    }
+    const cast = Array.from(castCounts.entries()).sort((a, b) => b[1] - a[1]);
+    return { cast, intCount, extCount, dayCount, nightCount };
+  }, [project.script]);
 
   const scenes = useMemo(
     () =>
@@ -171,6 +201,9 @@ export function ScreenplayView({
           </span>
         </div>
         <div className="toolbar-group">
+          <button className="btn btn-sm" onClick={() => setShowBreakdown(true)}>
+            <BarChart3 size={13} /> {t(lang, 'script_breakdown')}
+          </button>
           <button className="btn btn-sm" onClick={onImportFountain}>
             <FileUp size={13} /> {t(lang, 'import_fountain')}
           </button>
@@ -179,6 +212,9 @@ export function ScreenplayView({
           </button>
           <button className="btn btn-sm" onClick={onExportFdx}>
             <FileDown size={13} /> .fdx
+          </button>
+          <button className="btn btn-sm" onClick={onExportDocx}>
+            <FileDown size={13} /> .docx
           </button>
           <button className="btn btn-sm" onClick={onExportPdf}>
             <FileDown size={13} /> PDF
@@ -373,6 +409,52 @@ export function ScreenplayView({
           </div>
         </div>
       </div>
+
+      {showBreakdown && (
+        <div className="modal-backdrop" onClick={() => setShowBreakdown(false)}>
+          <div className="modal-box" style={{ maxWidth: 600 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <strong><BarChart3 size={15} style={{ verticalAlign: 'middle', marginRight: 6 }} />{t(lang, 'script_breakdown')}</strong>
+              <button className="btn btn-ghost btn-icon" onClick={() => setShowBreakdown(false)}><X size={15} /></button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <div className="card">
+                  <div className="field-label">{t(lang, 'script_intExt')}</div>
+                  <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--accent)' }}>
+                    {breakdown.intCount} / {breakdown.extCount}
+                  </div>
+                </div>
+                <div className="card">
+                  <div className="field-label">{t(lang, 'script_dayNight')}</div>
+                  <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--info)' }}>
+                    {breakdown.dayCount} / {breakdown.nightCount}
+                  </div>
+                </div>
+              </div>
+              <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div className="field-label">{t(lang, 'script_castLines')}</div>
+                {breakdown.cast.length === 0 ? (
+                  <div style={{ color: 'var(--text-dim)', fontSize: 13 }}>—</div>
+                ) : (
+                  breakdown.cast.map(([name, count]) => {
+                    const max = breakdown.cast[0][1] || 1;
+                    return (
+                      <div key={name} style={{ display: 'grid', gridTemplateColumns: '140px 1fr 32px', gap: 8, alignItems: 'center' }}>
+                        <strong style={{ fontSize: 12.5 }}>{name}</strong>
+                        <div className="progress-bar" style={{ marginTop: 0 }}>
+                          <div className="progress-fill" style={{ width: `${Math.round((count / max) * 100)}%` }} />
+                        </div>
+                        <span style={{ fontSize: 12, textAlign: 'right', color: 'var(--text-muted)' }}>{count}</span>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

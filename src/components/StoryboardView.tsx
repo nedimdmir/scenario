@@ -402,6 +402,9 @@ export function StoryboardView({
           title={`#${sketchPanel.shotNumber} ${sketchPanel.title}`}
           aspectRatio={project.storyboardAspect}
           initialImage={sketchPanel.image}
+          prevImage={project.storyboard[Math.max(0, project.storyboard.findIndex((x) => x.id === sketchPanel.id) - 1)]?.id !== sketchPanel.id
+            ? project.storyboard[project.storyboard.findIndex((x) => x.id === sketchPanel.id) - 1]?.image
+            : undefined}
           onClose={() => setSketchPanelId(null)}
           onSave={(dataUrl) => {
             updatePanel(sketchPanel.id, { image: dataUrl });

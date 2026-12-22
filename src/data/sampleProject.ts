@@ -1,4 +1,5 @@
 import type { BeatCard, Language, Project, ProjectType } from '../types/project';
+import { characterSvgToDataUrl, defaultCharacterDesign } from '../utils/characterSvg';
 
 function svgDataUrl(svg: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
@@ -59,9 +60,89 @@ const sketchCorridor = svgDataUrl(`
   <text x="20" y="340" fill="#94a3b8" font-family="monospace" font-size="14">TRACKING — AIRLOCK CORRIDOR</text>
 </svg>`);
 
-const avatarDeniz = svgDataUrl(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#1e293b"/><circle cx="100" cy="78" r="34" fill="#f5b44b"/><path d="M40 190 C40 130 160 130 160 190" fill="#334155"/><text x="100" y="180" fill="#f8fafc" font-family="sans-serif" font-size="16" font-weight="bold" text-anchor="middle">DENIZ</text></svg>`);
-const avatarAras = svgDataUrl(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#1c1917"/><circle cx="100" cy="78" r="34" fill="#ef4444"/><path d="M40 190 C40 130 160 130 160 190" fill="#44403c"/><text x="100" y="180" fill="#f8fafc" font-family="sans-serif" font-size="16" font-weight="bold" text-anchor="middle">ARAS</text></svg>`);
-const avatarVera = svgDataUrl(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#0f172a"/><circle cx="100" cy="78" r="34" fill="#38bdf8"/><path d="M40 190 C40 130 160 130 160 190" fill="#1e3a8a"/><text x="100" y="180" fill="#f8fafc" font-family="sans-serif" font-size="16" font-weight="bold" text-anchor="middle">VERA</text></svg>`);
+const coverCrimson = svgDataUrl(`
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 320">
+  <defs>
+    <linearGradient id="cbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="55%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#7c2d12"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="320" fill="url(#cbg)"/>
+  <circle cx="620" cy="145" r="145" fill="#9a3412" opacity="0.65"/>
+  <ellipse cx="610" cy="155" rx="235" ry="42" fill="none" stroke="#f5b44b" stroke-width="2.5" opacity="0.55" transform="rotate(-12 610 155)"/>
+  <circle cx="120" cy="70" r="2" fill="#fff" opacity="0.7"/>
+  <circle cx="260" cy="110" r="1.5" fill="#fff" opacity="0.5"/>
+  <circle cx="380" cy="52" r="2" fill="#fff" opacity="0.8"/>
+  <circle cx="210" cy="240" r="1.8" fill="#fff" opacity="0.5"/>
+  <polygon points="340,180 410,164 435,174 375,196" fill="#334155" stroke="#f8fafc" stroke-width="2"/>
+  <circle cx="348" cy="179" r="4" fill="#f5b44b"/>
+</svg>`);
+
+const designDeniz = (isTr: boolean) => ({
+  ...defaultCharacterDesign(isTr),
+  build: 'athletic' as const,
+  skinColor: '#d9a786',
+  faceShape: 'angular' as const,
+  hairStyle: 'short' as const,
+  hairColor: '#1e1b26',
+  eyeStyle: 'sharp' as const,
+  eyeColor: '#f5b44b',
+  facialMark: 'scar' as const,
+  outfit: 'jacket' as const,
+  outfitPrimary: '#334155',
+  outfitSecondary: '#f5b44b',
+  accessory: 'badge' as const,
+  bgStyle: 'amber' as const,
+  palette: ['#f5b44b', '#334155', '#9a3412', '#e2e8f0'],
+  arcAct1: isTr ? 'Geçmişe takılıp kalmış, kimseye güvenmeyen kaptan.' : 'Haunted captain clinging to the past, trusting no one.',
+  arcAct2: isTr ? 'Krono Anahtarın bedeliyle yüzleşip kontrolü kaybetmeye başlar.' : 'Confronts the memory toll of the Chrono Key.',
+  arcAct3: isTr ? 'Geçmişi geri almak yerine bugünü ve ekibini kurtarır.' : 'Lets go of yesterday to save the living.',
+});
+
+const designAras = (isTr: boolean) => ({
+  ...defaultCharacterDesign(isTr),
+  build: 'broad' as const,
+  skinColor: '#cfa080',
+  faceShape: 'angular' as const,
+  hairStyle: 'short' as const,
+  hairColor: '#64748b',
+  eyeStyle: 'sharp' as const,
+  eyeColor: '#ef4444',
+  facialMark: 'stubble' as const,
+  outfit: 'coat' as const,
+  outfitPrimary: '#27272a',
+  outfitSecondary: '#ef4444',
+  accessory: 'none' as const,
+  bgStyle: 'crimson' as const,
+  palette: ['#ef4444', '#27272a', '#64748b', '#fca5a5'],
+  arcAct1: isTr ? 'Özgürlüğünü satın almak isteyen soğuk sendika avcısı.' : 'Pragmatic syndicate enforcer buying his freedom.',
+  arcAct2: isTr ? 'Deniz ile eski ortaklığın kırılma noktası yeniden açılır.' : 'Old bond with Deniz fractures under syndicate orders.',
+  arcAct3: isTr ? 'Son anda kendi vicdanıyla karar vermek zorunda kalır.' : 'Forced to choose between survival and conscience.',
+});
+
+const designVera = (isTr: boolean) => ({
+  ...defaultCharacterDesign(isTr),
+  build: 'slim' as const,
+  skinColor: '#dbeafe',
+  faceShape: 'heart' as const,
+  hairStyle: 'bob' as const,
+  hairColor: '#0284c7',
+  eyeStyle: 'cyber' as const,
+  eyeColor: '#38bdf8',
+  facialMark: 'visor' as const,
+  outfit: 'armor' as const,
+  outfitPrimary: '#1e3a8a',
+  outfitSecondary: '#38bdf8',
+  accessory: 'headset' as const,
+  bgStyle: 'cyber' as const,
+  palette: ['#38bdf8', '#1e3a8a', '#0f172a', '#e0f2fe'],
+});
+
+const avatarDeniz = characterSvgToDataUrl(designDeniz(true));
+const avatarAras = characterSvgToDataUrl(designAras(true));
+const avatarVera = characterSvgToDataUrl(designVera(true));
 
 export function createBlankProject(
   language: Language = 'tr',
@@ -70,7 +151,7 @@ export function createBlankProject(
 ): Project {
   const isTr = language === 'tr';
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     id: `proj_${Date.now()}`,
     title,
     author: '',
@@ -80,6 +161,7 @@ export function createBlankProject(
     language,
     wordGoal: 50000,
     updatedAt: new Date().toISOString(),
+    snapshots: [],
     script: [
       {
         id: 'blk_1',
@@ -126,8 +208,8 @@ export function createBlankProject(
 export function createSampleProject(language: Language = 'tr'): Project {
   const isTr = language === 'tr';
   return {
-    schemaVersion: 1,
-    id: 'proj_sample_crimson_orbit',
+    schemaVersion: 2,
+    id: `proj_sample_${Date.now().toString(36)}`,
     title: isTr ? 'Kızıl Yörünge' : 'Crimson Orbit',
     author: 'Nedim',
     logline: isTr
@@ -137,7 +219,9 @@ export function createSampleProject(language: Language = 'tr'): Project {
     type: 'hybrid',
     language,
     wordGoal: 40000,
+    coverImage: coverCrimson,
     updatedAt: new Date().toISOString(),
+    snapshots: [],
     script: [
       {
         id: 'sb_1',
@@ -290,6 +374,7 @@ export function createSampleProject(language: Language = 'tr'): Project {
         gallery: [],
         linkedIds: ['sh_aras', 'sh_vera', 'sh_key', 'sh_avalon'],
         color: '#f5b44b',
+        design: designDeniz(isTr),
       },
       {
         id: 'sh_aras',
@@ -313,6 +398,7 @@ export function createSampleProject(language: Language = 'tr'): Project {
         gallery: [],
         linkedIds: ['sh_deniz', 'sh_key'],
         color: '#ef4444',
+        design: designAras(isTr),
       },
       {
         id: 'sh_vera',
@@ -334,6 +420,7 @@ export function createSampleProject(language: Language = 'tr'): Project {
         gallery: [],
         linkedIds: ['sh_deniz', 'sh_lore'],
         color: '#38bdf8',
+        design: designVera(isTr),
       },
       {
         id: 'sh_key',

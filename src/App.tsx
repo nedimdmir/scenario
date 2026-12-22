@@ -1,26 +1,28 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
+  ArrowLeft,
   BookOpen,
   ChevronDown,
   Clapperboard,
   Download,
-  FilePlus,
   Film,
-  FolderOpen,
   Globe,
   Kanban,
   Languages,
   Layers,
   LayoutDashboard,
+  Lock,
   Moon,
   Network,
+  Palette,
   PanelRight,
   Save,
+  Search,
   Sun,
 } from 'lucide-react';
-import type { Language, NavSection, Project } from './types/project';
+import type { Language, NavSection, Project, ProjectSnapshot, ProjectSummary } from './types/project';
 import { LANGUAGE_OPTIONS, t } from './i18n';
-import { createBlankProject, createSampleProject } from './data/sampleProject';
+import { createSampleProject } from './data/sampleProject';
 import {
   exportFDX,
   exportFountain,
@@ -33,44 +35,81 @@ import {
   importFountain,
 } from './utils/exporters';
 import {
+  generateBibleDocx,
+  generateNovelDocx,
+  generateScreenplayDocx,
+} from './utils/docxExporter';
+import {
+  exportBinaryFile,
   exportPdfDocument,
   exportTextFile,
   importTextFile,
-  loadAutosave,
   loadTheme,
-  openProjectFile,
-  saveAutosave,
-  saveProjectFile,
+  loadUiLanguage,
   saveTheme,
+  saveUiLanguage,
   slugifyFilename,
+  vaultCreateProject,
+  vaultDeleteProject,
+  vaultDuplicateProject,
+  vaultExportPackage,
+  vaultImportPackage,
+  vaultListProjects,
+  vaultOpenProject,
+  vaultSaveProject,
+  vaultSetPassword,
 } from './utils/storage';
+import { ProjectHub } from './components/ProjectHub';
+import { NewProjectWizard } from './components/NewProjectWizard';
 import { DashboardView } from './components/DashboardView';
 import { ScreenplayView } from './components/ScreenplayView';
 import { NovelView } from './components/NovelView';
 import { StoryboardView } from './components/StoryboardView';
 import { BibleSheetsView } from './components/BibleSheetsView';
+import { CharacterDesignerView } from './components/CharacterDesignerView';
 import { VisualGraphView } from './components/VisualGraphView';
 import { WorldMapBoardView } from './components/WorldMapBoardView';
 import { PlotBoardView } from './components/PlotBoardView';
 import { QuickReferenceDrawer } from './components/QuickReferenceDrawer';
+import { CommandPalette } from './components/CommandPalette';
 
 export default function App() {
-  const [project, setProject] = useState<Project>(() => loadAutosave() ?? createSampleProject('tr'));
+  const [view, setView] = useState<'hub' | 'workspace'>('hub');
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [project, setProject] = useState<Project | null>(null);
+  const [activePw, setActivePw] = useState<string | null>(null);
+  const [activeLocked, setActiveLocked] = useState(false);
+
+  const [uiLang, setUiLang] = useState<Language>(() => (loadUiLanguage() as Language) || 'tr');
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => loadTheme());
   const [section, setSection] = useState<NavSection>('dashboard');
   const [selectedSheetId, setSelectedSheetId] = useState<string | null>(null);
-  const [filePath, setFilePath] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => loadTheme());
   const [refOpen, setRefOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState<'new' | 'export' | null>(null);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  const lang: Language = project.language || 'tr';
+  const lang: Language = project?.language || uiLang;
 
-  const notify = (msg: string) => {
+  const notify = useCallback((msg: string) => {
     setToast(msg);
     window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2600);
-  };
+  }, []);
+
+  const refreshHub = useCallback(async () => {
+    try {
+      const list = await vaultListProjects();
+      setProjects(list);
+    } catch (err) {
+      notify(String(err));
+    }
+  }, [notify]);
+
+  useEffect(() => {
+    refreshHub();
+  }, [refreshHub]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -78,89 +117,251 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    document.title = `${project.title || 'Scenario Studio'} — Scenario Studio`;
-  }, [project.title]);
+    saveUiLanguage(uiLang);
+  }, [uiLang]);
 
-  // Debounced autosave to localStorage
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      saveAutosave(project);
-    }, 800);
-    return () => window.clearTimeout(timer);
-  }, [project]);
+    document.title = project && view === 'workspace'
+      ? `${project.title} — Scenario Studio`
+      : 'Scenario Studio';
+  }, [project, view]);
 
-  // Ctrl+S / Cmd+S shortcut
+  const handleSave = useCallback(async (proj = project, pw = activePw) => {
+    if (!proj) return;
+    try {
+      const summary = await vaultSaveProject(proj, pw);
+      setDirty(false);
+      setActiveLocked(summary.isLocked);
+      refreshHub();
+      notify(t(proj.language || uiLang, 'action_saved'));
+    } catch (err) {
+      notify(String(err));
+    }
+  }, [project, activePw, uiLang, refreshHub, notify]);
+
+  // Debounced auto-save to encrypted vault
+  useEffect(() => {
+    if (view !== 'workspace' || !project || !dirty) return;
+    const timer = window.setTimeout(() => {
+      vaultSaveProject(project, activePw)
+        .then((summary) => {
+          setDirty(false);
+          setActiveLocked(summary.isLocked);
+        })
+        .catch(() => {
+          // Keep dirty flag if save fails
+        });
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [view, project, dirty, activePw]);
+
+  // Global shortcuts: Ctrl+S (save), Ctrl+K (command palette)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && view === 'workspace') {
         e.preventDefault();
-        handleSave(e.shiftKey);
+        handleSave();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && view === 'workspace') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  });
+  }, [view, handleSave]);
 
-  // Close menus on outside click
   useEffect(() => {
-    if (!menuOpen) return;
-    const close = () => setMenuOpen(null);
+    if (!exportOpen) return;
+    const close = () => setExportOpen(false);
     window.addEventListener('click', close);
     return () => window.removeEventListener('click', close);
-  }, [menuOpen]);
+  }, [exportOpen]);
+
+  const openProjectFromHub = async (summary: ProjectSummary, password?: string): Promise<string | null> => {
+    try {
+      const loaded = await vaultOpenProject(summary.id, password);
+      setProject(loaded);
+      setActivePw(password || null);
+      setActiveLocked(summary.isLocked);
+      setDirty(false);
+      setSelectedSheetId(null);
+      setSection(loaded.type === 'screenplay' ? 'screenplay' : loaded.type === 'novel' ? 'novel' : 'dashboard');
+      setView('workspace');
+      return null;
+    } catch (err) {
+      return String(err);
+    }
+  };
+
+  const createProjectFromWizard = async (p: Project, pw: string | null) => {
+    const summary = await vaultCreateProject(p, pw);
+    await refreshHub();
+    setProject(p);
+    setActivePw(pw);
+    setActiveLocked(summary.isLocked);
+    setDirty(false);
+    setWizardOpen(false);
+    setSelectedSheetId(null);
+    setSection(p.type === 'screenplay' ? 'screenplay' : p.type === 'novel' ? 'novel' : 'dashboard');
+    setView('workspace');
+  };
+
+  const createSampleInVault = async () => {
+    const sample = createSampleProject(uiLang);
+    await createProjectFromWizard(sample, null);
+  };
+
+  const backToHub = async () => {
+    if (project && dirty) {
+      await vaultSaveProject(project, activePw).catch(() => {});
+    }
+    setView('hub');
+    setProject(null);
+    setActivePw(null);
+    setActiveLocked(false);
+    setDirty(false);
+    setRefOpen(false);
+    await refreshHub();
+  };
 
   const updateProject = (patch: Partial<Project>) => {
-    setProject((prev) => ({
-      ...prev,
-      ...patch,
-      updatedAt: new Date().toISOString(),
-    }));
+    setProject((prev) =>
+      prev
+        ? { ...prev, ...patch, updatedAt: new Date().toISOString() }
+        : prev
+    );
     setDirty(true);
   };
 
-  const handleSave = async (saveAs = false) => {
+  const handleSetPassword = async (newPw: string | null) => {
+    if (!project) return;
+    const summary = await vaultSetPassword(project.id, activePw, newPw);
+    setActivePw(newPw);
+    setActiveLocked(summary.isLocked);
+    refreshHub();
+    notify(t(lang, 'sec_updated'));
+  };
+
+  const handleCreateSnapshot = (name: string) => {
+    if (!project) return;
+    const snap: ProjectSnapshot = {
+      id: `snap_${Date.now().toString(36)}`,
+      name,
+      createdAt: new Date().toISOString(),
+      script: structuredClone(project.script),
+      chapters: structuredClone(project.chapters),
+      sheets: structuredClone(project.sheets),
+      storyboard: structuredClone(project.storyboard),
+      beats: structuredClone(project.beats),
+    };
+    updateProject({ snapshots: [snap, ...(project.snapshots || [])] });
+    notify(t(lang, 'snap_saved'));
+  };
+
+  const handleRestoreSnapshot = (snap: ProjectSnapshot) => {
+    if (!project) return;
+    if (!window.confirm(t(lang, 'action_confirmReplace'))) return;
+    updateProject({
+      script: structuredClone(snap.script),
+      chapters: structuredClone(snap.chapters),
+      sheets: structuredClone(snap.sheets),
+      storyboard: structuredClone(snap.storyboard),
+      beats: structuredClone(snap.beats),
+    });
+    notify(t(lang, 'snap_restored'));
+  };
+
+  const handleDeleteSnapshot = (id: string) => {
+    if (!project) return;
+    updateProject({ snapshots: (project.snapshots || []).filter((s) => s.id !== id) });
+  };
+
+  const handleDuplicate = async (summary: ProjectSummary) => {
     try {
-      const res = await saveProjectFile(project, filePath, saveAs);
-      if (!res.canceled) {
-        setFilePath(res.filePath);
-        setDirty(false);
-        notify(t(lang, 'action_saved'));
-      }
+      await vaultDuplicateProject(summary.id, null, `${summary.title} (Copy)`);
+      await refreshHub();
     } catch (err) {
       notify(String(err));
     }
   };
 
-  const handleOpen = async () => {
+  const handleImportPkg = async (password?: string, filePath?: string | null) => {
     try {
-      const res = await openProjectFile();
-      if (!res.canceled && res.project) {
-        setProject(res.project);
-        setFilePath(res.filePath);
-        setDirty(false);
-        setSelectedSheetId(null);
-      }
+      const res = await vaultImportPackage(password, filePath);
+      if (res.canceled) return { canceled: true, needsPassword: false, filePath: null };
+      if (res.needsPassword) return { canceled: false, needsPassword: true, filePath: res.filePath };
+      await refreshHub();
+      notify(t(uiLang, 'action_saved'));
+      return { canceled: false, needsPassword: false, filePath: res.filePath };
     } catch (err) {
-      notify(String(err));
+      return { canceled: false, needsPassword: false, filePath: filePath || null, error: String(err) };
     }
   };
 
-  const handleNewBlank = () => {
-    if (dirty && !window.confirm(t(lang, 'action_confirmReplace'))) return;
-    setProject(createBlankProject(lang));
-    setFilePath(null);
-    setDirty(false);
-    setSelectedSheetId(null);
-    setSection('dashboard');
-  };
+  // ---------- Hub View ----------
+  if (view === 'hub' || !project) {
+    return (
+      <>
+        <ProjectHub
+          projects={projects}
+          lang={uiLang}
+          theme={theme}
+          onChangeLang={setUiLang}
+          onToggleTheme={() => setTheme((cur) => (cur === 'dark' ? 'light' : 'dark'))}
+          onNewWizard={() => setWizardOpen(true)}
+          onLoadSample={createSampleInVault}
+          onOpenProject={openProjectFromHub}
+          onDeleteProject={async (id) => {
+            await vaultDeleteProject(id);
+            await refreshHub();
+          }}
+          onDuplicateProject={handleDuplicate}
+          onExportPackage={async (summary) => {
+            await vaultExportPackage(summary.id, `${slugifyFilename(summary.title)}.scnproj`);
+          }}
+          onImportPackage={handleImportPkg}
+        />
+        {wizardOpen && (
+          <NewProjectWizard
+            lang={uiLang}
+            onClose={() => setWizardOpen(false)}
+            onCreate={createProjectFromWizard}
+          />
+        )}
+        {toast && <div className="toast">{toast}</div>}
+      </>
+    );
+  }
 
-  const handleLoadSample = () => {
-    if (dirty && !window.confirm(t(lang, 'action_confirmReplace'))) return;
-    setProject(createSampleProject(lang));
-    setFilePath(null);
-    setDirty(false);
-    setSelectedSheetId(null);
-    setSection('dashboard');
+  // ---------- Workspace Helpers ----------
+  const base = slugifyFilename(project.title);
+
+  const exportActions = {
+    pdfScreenplay: () => exportPdfDocument(exportScreenplayHtml(project), `${base}-screenplay.pdf`, false),
+    pdfNovel: () => exportPdfDocument(exportNovelHtml(project), `${base}-book.pdf`, false),
+    pdfStoryboard: () => exportPdfDocument(exportStoryboardHtml(project), `${base}-storyboard.pdf`, true),
+    docxScreenplay: async () => {
+      const bytes = await generateScreenplayDocx(project);
+      await exportBinaryFile(bytes, `${base}-screenplay.docx`, 'Word Document', ['docx']);
+    },
+    docxNovel: async () => {
+      const bytes = await generateNovelDocx(project);
+      await exportBinaryFile(bytes, `${base}-book.docx`, 'Word Document', ['docx']);
+    },
+    docxBible: async () => {
+      const bytes = await generateBibleDocx(project);
+      await exportBinaryFile(bytes, `${base}-bible.docx`, 'Word Document', ['docx']);
+    },
+    fountain: () => exportTextFile(exportFountain(project), `${base}.fountain`, 'Fountain', ['fountain']),
+    fdx: () => exportTextFile(exportFDX(project), `${base}.fdx`, 'Final Draft XML', ['fdx']),
+    md: () => exportTextFile(exportNovelMarkdown(project), `${base}.md`, 'Markdown', ['md']),
+    novelHtml: () => exportTextFile(exportNovelHtml(project), `${base}-book.html`, 'HTML', ['html']),
+    csvShots: () => exportTextFile(exportShotListCsv(project), `${base}-shotlist.csv`, 'CSV', ['csv']),
+    svgGraph: () => exportTextFile(exportGraphSvg(project), `${base}-relations.svg`, 'SVG', ['svg']),
+    scnproj: async () => {
+      await vaultSaveProject(project, activePw);
+      await vaultExportPackage(project.id, `${base}.scnproj`);
+    },
   };
 
   const syncScenesToStoryboard = () => {
@@ -191,9 +392,7 @@ export default function App() {
   };
 
   const handleImportFountain = async () => {
-    const res = await importTextFile('.fountain,.txt', [
-      { name: 'Fountain / Text', extensions: ['fountain', 'txt'] },
-    ]);
+    const res = await importTextFile('.fountain,.txt', 'Fountain / Text', ['fountain', 'txt']);
     if (!res.canceled && res.content) {
       const blocks = importFountain(res.content);
       if (blocks.length > 0) {
@@ -208,26 +407,18 @@ export default function App() {
     setSection('sheets');
   };
 
-  const base = slugifyFilename(project.title);
-
-  const exportActions = {
-    pdfScreenplay: () => exportPdfDocument(exportScreenplayHtml(project), `${base}-screenplay.pdf`, false),
-    pdfNovel: () => exportPdfDocument(exportNovelHtml(project), `${base}-book.pdf`, false),
-    pdfStoryboard: () => exportPdfDocument(exportStoryboardHtml(project), `${base}-storyboard.pdf`, true),
-    fountain: () => exportTextFile(exportFountain(project), `${base}.fountain`, [{ name: 'Fountain', extensions: ['fountain'] }]),
-    fdx: () => exportTextFile(exportFDX(project), `${base}.fdx`, [{ name: 'Final Draft XML', extensions: ['fdx'] }]),
-    md: () => exportTextFile(exportNovelMarkdown(project), `${base}.md`, [{ name: 'Markdown', extensions: ['md'] }]),
-    novelHtml: () => exportTextFile(exportNovelHtml(project), `${base}-book.html`, [{ name: 'HTML', extensions: ['html'] }]),
-    csvShots: () => exportTextFile(exportShotListCsv(project), `${base}-shotlist.csv`, [{ name: 'CSV', extensions: ['csv'] }]),
-    svgGraph: () => exportTextFile(exportGraphSvg(project), `${base}-relations.svg`, [{ name: 'SVG', extensions: ['svg'] }]),
+  const designCharacter = (sheetId: string) => {
+    setSelectedSheetId(sheetId);
+    setSection('characterDesigner');
   };
 
-  const navItems: { id: NavSection; icon: React.ReactNode; label: string; count?: number }[] = [
+  const navItems: { id: NavSection; icon: React.ReactNode; label: string; count?: number; dim?: boolean }[] = [
     { id: 'dashboard', icon: <LayoutDashboard size={17} />, label: t(lang, 'nav_dashboard') },
-    { id: 'screenplay', icon: <Clapperboard size={17} />, label: t(lang, 'nav_screenplay'), count: project.script.filter((b) => b.type === 'scene').length },
-    { id: 'novel', icon: <BookOpen size={17} />, label: t(lang, 'nav_novel'), count: project.chapters.length },
+    { id: 'screenplay', icon: <Clapperboard size={17} />, label: t(lang, 'nav_screenplay'), count: project.script.filter((b) => b.type === 'scene').length, dim: project.type === 'novel' },
+    { id: 'novel', icon: <BookOpen size={17} />, label: t(lang, 'nav_novel'), count: project.chapters.length, dim: project.type === 'screenplay' },
     { id: 'storyboard', icon: <Film size={17} />, label: t(lang, 'nav_storyboard'), count: project.storyboard.length },
     { id: 'sheets', icon: <Layers size={17} />, label: t(lang, 'nav_sheets'), count: project.sheets.length },
+    { id: 'characterDesigner', icon: <Palette size={17} />, label: t(lang, 'nav_charDesigner'), count: project.sheets.filter((s) => s.category === 'character').length },
     { id: 'graph', icon: <Network size={17} />, label: t(lang, 'nav_graph'), count: project.graph.nodes.length },
     { id: 'worldmap', icon: <Globe size={17} />, label: t(lang, 'nav_worldmap') },
     { id: 'plot', icon: <Kanban size={17} />, label: t(lang, 'nav_plot'), count: project.beats.length },
@@ -237,106 +428,73 @@ export default function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="topbar-left">
-          <div className="brand">
-            <Clapperboard size={18} />
-            <span>{t(lang, 'appName')}</span>
-          </div>
+          <button className="btn btn-sm btn-ghost" onClick={backToHub} title={t(lang, 'hub_title')}>
+            <ArrowLeft size={15} /> {t(lang, 'hub_title')}
+          </button>
+          <div style={{ width: 1, height: 22, background: 'var(--border)' }} />
           <input
             className="title-input"
             value={project.title}
             onChange={(e) => updateProject({ title: e.target.value })}
           />
+          {activeLocked && (
+            <span className="save-badge" style={{ color: 'var(--accent)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <Lock size={10} /> AES-256
+            </span>
+          )}
           <span className={`save-badge ${dirty ? 'unsaved' : ''}`}>
             {dirty ? t(lang, 'action_unsaved') : t(lang, 'action_saved')}
           </span>
         </div>
 
         <div className="topbar-right">
-          {/* New Project Dropdown */}
-          <div className="dropdown" onClick={(e) => e.stopPropagation()}>
-            <button
-              className="btn btn-sm"
-              onClick={() => setMenuOpen((m) => (m === 'new' ? null : 'new'))}
-            >
-              <FilePlus size={14} /> {t(lang, 'action_new')} <ChevronDown size={12} />
-            </button>
-            {menuOpen === 'new' && (
-              <div className="dropdown-menu">
-                <button className="dropdown-item" onClick={() => { setMenuOpen(null); handleNewBlank(); }}>
-                  {t(lang, 'action_newBlank')}
-                </button>
-                <button className="dropdown-item" onClick={() => { setMenuOpen(null); handleLoadSample(); }}>
-                  {t(lang, 'action_loadSample')}
-                </button>
-              </div>
-            )}
-          </div>
-
-          <button className="btn btn-sm" onClick={handleOpen}>
-            <FolderOpen size={14} /> {t(lang, 'action_open')}
+          <button className="btn btn-sm" onClick={() => setPaletteOpen(true)} title="Ctrl+K">
+            <Search size={13} /> {t(lang, 'cmd_button')} <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>⌘K</span>
           </button>
-          <button className="btn btn-sm btn-primary" onClick={() => handleSave(false)}>
+          <button className="btn btn-sm btn-primary" onClick={() => handleSave()}>
             <Save size={14} /> {t(lang, 'action_save')}
           </button>
 
-          {/* Export Dropdown */}
           <div className="dropdown" onClick={(e) => e.stopPropagation()}>
-            <button
-              className="btn btn-sm"
-              onClick={() => setMenuOpen((m) => (m === 'export' ? null : 'export'))}
-            >
+            <button className="btn btn-sm" onClick={() => setExportOpen((v) => !v)}>
               <Download size={14} /> {t(lang, 'action_export')} <ChevronDown size={12} />
             </button>
-            {menuOpen === 'export' && (
+            {exportOpen && (
               <div className="dropdown-menu">
-                <button className="dropdown-item" onClick={() => { setMenuOpen(null); exportActions.pdfScreenplay(); }}>
-                  {t(lang, 'export_pdfScreenplay')}
-                </button>
-                <button className="dropdown-item" onClick={() => { setMenuOpen(null); exportActions.pdfNovel(); }}>
-                  {t(lang, 'export_pdfNovel')}
-                </button>
-                <button className="dropdown-item" onClick={() => { setMenuOpen(null); exportActions.pdfStoryboard(); }}>
-                  {t(lang, 'export_pdfStoryboard')}
-                </button>
+                <button className="dropdown-item" onClick={() => { setExportOpen(false); exportActions.pdfScreenplay(); }}>{t(lang, 'export_pdfScreenplay')}</button>
+                <button className="dropdown-item" onClick={() => { setExportOpen(false); exportActions.pdfNovel(); }}>{t(lang, 'export_pdfNovel')}</button>
+                <button className="dropdown-item" onClick={() => { setExportOpen(false); exportActions.pdfStoryboard(); }}>{t(lang, 'export_pdfStoryboard')}</button>
                 <div className="dropdown-sep" />
-                <button className="dropdown-item" onClick={() => { setMenuOpen(null); exportActions.fountain(); }}>
-                  {t(lang, 'export_fountain')}
-                </button>
-                <button className="dropdown-item" onClick={() => { setMenuOpen(null); exportActions.fdx(); }}>
-                  {t(lang, 'export_fdx')}
-                </button>
-                <button className="dropdown-item" onClick={() => { setMenuOpen(null); exportActions.md(); }}>
-                  {t(lang, 'export_markdown')}
-                </button>
-                <button className="dropdown-item" onClick={() => { setMenuOpen(null); exportActions.novelHtml(); }}>
-                  {t(lang, 'export_novelHtml')}
-                </button>
-                <button className="dropdown-item" onClick={() => { setMenuOpen(null); exportActions.csvShots(); }}>
-                  {t(lang, 'export_csvShots')}
-                </button>
-                <button className="dropdown-item" onClick={() => { setMenuOpen(null); exportActions.svgGraph(); }}>
-                  {t(lang, 'export_svgGraph')}
-                </button>
+                <button className="dropdown-item" onClick={() => { setExportOpen(false); exportActions.docxScreenplay(); }}>{t(lang, 'export_docxScreenplay')}</button>
+                <button className="dropdown-item" onClick={() => { setExportOpen(false); exportActions.docxNovel(); }}>{t(lang, 'export_docxNovel')}</button>
+                <button className="dropdown-item" onClick={() => { setExportOpen(false); exportActions.docxBible(); }}>{t(lang, 'export_docxBible')}</button>
                 <div className="dropdown-sep" />
-                <button className="dropdown-item" onClick={() => { setMenuOpen(null); handleSave(true); }}>
-                  {t(lang, 'action_saveAs')} (.scenario.json)
+                <button className="dropdown-item" onClick={() => { setExportOpen(false); exportActions.fountain(); }}>{t(lang, 'export_fountain')}</button>
+                <button className="dropdown-item" onClick={() => { setExportOpen(false); exportActions.fdx(); }}>{t(lang, 'export_fdx')}</button>
+                <button className="dropdown-item" onClick={() => { setExportOpen(false); exportActions.md(); }}>{t(lang, 'export_markdown')}</button>
+                <button className="dropdown-item" onClick={() => { setExportOpen(false); exportActions.csvShots(); }}>{t(lang, 'export_csvShots')}</button>
+                <button className="dropdown-item" onClick={() => { setExportOpen(false); exportActions.svgGraph(); }}>{t(lang, 'export_svgGraph')}</button>
+                <div className="dropdown-sep" />
+                <button className="dropdown-item" onClick={() => { setExportOpen(false); exportActions.scnproj(); }}>
+                  <Lock size={13} /> {t(lang, 'export_scnproj')}
                 </button>
               </div>
             )}
           </div>
 
-          {/* Language Selector */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
             <Languages size={14} color="var(--text-muted)" />
             <select
               className="select select-compact"
               value={lang}
-              onChange={(e) => updateProject({ language: e.target.value as Language })}
+              onChange={(e) => {
+                const nl = e.target.value as Language;
+                setUiLang(nl);
+                updateProject({ language: nl });
+              }}
             >
               {LANGUAGE_OPTIONS.map((opt) => (
-                <option key={opt.code} value={opt.code}>
-                  {opt.flag} · {opt.label}
-                </option>
+                <option key={opt.code} value={opt.code}>{opt.flag}</option>
               ))}
             </select>
           </div>
@@ -352,7 +510,6 @@ export default function App() {
           <button
             className={`btn btn-sm ${refOpen ? 'btn-primary' : ''}`}
             onClick={() => setRefOpen((v) => !v)}
-            title={t(lang, 'action_reference')}
           >
             <PanelRight size={14} /> {t(lang, 'action_reference')}
           </button>
@@ -365,6 +522,7 @@ export default function App() {
             <button
               key={item.id}
               className={`nav-item ${section === item.id ? 'active' : ''}`}
+              style={item.dim ? { opacity: 0.62 } : undefined}
               onClick={() => setSection(item.id)}
             >
               {item.icon}
@@ -381,10 +539,13 @@ export default function App() {
             <DashboardView
               project={project}
               lang={lang}
+              isLocked={activeLocked}
               onChangeMeta={updateProject}
               onNavigate={setSection}
-              onNewBlank={handleNewBlank}
-              onLoadSample={handleLoadSample}
+              onSetPassword={handleSetPassword}
+              onCreateSnapshot={handleCreateSnapshot}
+              onRestoreSnapshot={handleRestoreSnapshot}
+              onDeleteSnapshot={handleDeleteSnapshot}
             />
           )}
           {section === 'screenplay' && (
@@ -396,6 +557,7 @@ export default function App() {
               onImportFountain={handleImportFountain}
               onExportFountain={exportActions.fountain}
               onExportFdx={exportActions.fdx}
+              onExportDocx={exportActions.docxScreenplay}
               onExportPdf={exportActions.pdfScreenplay}
             />
           )}
@@ -405,6 +567,7 @@ export default function App() {
               lang={lang}
               onChangeChapters={(chapters) => updateProject({ chapters })}
               onExportMarkdown={exportActions.md}
+              onExportDocx={exportActions.docxNovel}
               onExportPdf={exportActions.pdfNovel}
             />
           )}
@@ -426,6 +589,18 @@ export default function App() {
               selectedSheetId={selectedSheetId}
               onSelectSheet={setSelectedSheetId}
               onChangeSheets={(sheets) => updateProject({ sheets })}
+              onDesignCharacter={designCharacter}
+              onExportBibleDocx={exportActions.docxBible}
+            />
+          )}
+          {section === 'characterDesigner' && (
+            <CharacterDesignerView
+              project={project}
+              lang={lang}
+              selectedSheetId={selectedSheetId}
+              onSelectSheet={setSelectedSheetId}
+              onChangeSheets={(sheets) => updateProject({ sheets })}
+              onNotify={notify}
             />
           )}
           {section === 'graph' && (
@@ -461,12 +636,20 @@ export default function App() {
             sheets={project.sheets}
             lang={lang}
             onClose={() => setRefOpen(false)}
-            onOpenSheet={(id) => {
-              openSheet(id);
-            }}
+            onOpenSheet={openSheet}
           />
         )}
       </div>
+
+      {paletteOpen && (
+        <CommandPalette
+          project={project}
+          lang={lang}
+          onClose={() => setPaletteOpen(false)}
+          onNavigate={setSection}
+          onOpenSheet={openSheet}
+        />
+      )}
 
       {toast && <div className="toast">{toast}</div>}
     </div>

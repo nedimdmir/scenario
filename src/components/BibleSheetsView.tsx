@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react';
 import {
+  FileDown,
   Globe,
   Link2,
   MapPin,
   Package,
+  Palette,
   Plus,
   ScrollText,
   Search,
@@ -22,6 +24,8 @@ interface Props {
   selectedSheetId: string | null;
   onSelectSheet: (id: string | null) => void;
   onChangeSheets: (sheets: Sheet[]) => void;
+  onDesignCharacter: (sheetId: string) => void;
+  onExportBibleDocx: () => void;
 }
 
 const CATS: SheetCategory[] = ['world', 'character', 'item', 'location', 'lore'];
@@ -48,6 +52,8 @@ export function BibleSheetsView({
   selectedSheetId,
   onSelectSheet,
   onChangeSheets,
+  onDesignCharacter,
+  onExportBibleDocx,
 }: Props) {
   const [filterCat, setFilterCat] = useState<'all' | SheetCategory>('all');
   const [search, setSearch] = useState('');
@@ -145,6 +151,9 @@ export function BibleSheetsView({
           </div>
         </div>
         <div className="toolbar-group">
+          <button className="btn btn-sm" onClick={onExportBibleDocx}>
+            <FileDown size={13} /> .docx
+          </button>
           {CATS.map((c) => (
             <button
               key={c}
@@ -255,6 +264,11 @@ export function BibleSheetsView({
                   <CatIcon cat={active.category} size={12} /> {t(lang, `cat_badge_${active.category}` as const)}
                 </span>
                 <div className="toolbar-group">
+                  {active.category === 'character' && (
+                    <button className="btn btn-sm btn-primary" onClick={() => onDesignCharacter(active.id)}>
+                      <Palette size={13} /> {t(lang, 'cd_designBtn')}
+                    </button>
+                  )}
                   <button className="btn btn-sm btn-danger" onClick={() => deleteSheet(active.id)}>
                     <Trash2 size={13} /> {t(lang, 'action_delete')}
                   </button>

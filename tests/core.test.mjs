@@ -14,6 +14,15 @@ import {
   exportStoryboardHtml,
   importFountain,
 } from '../src/utils/exporters.ts';
+import {
+  generateBibleDocx,
+  generateNovelDocx,
+  generateScreenplayDocx,
+} from '../src/utils/docxExporter.ts';
+import {
+  defaultCharacterDesign,
+  renderCharacterSvg,
+} from '../src/utils/characterSvg.ts';
 
 function makeFixture() {
   return {
@@ -150,4 +159,41 @@ test('word count and script page estimate handle empty and populated text', () =
   assert.equal(countWords('   hello   world  '), 2);
   assert.equal(estimateScriptPages([]), 0);
   assert.ok(estimateScriptPages(makeFixture().script) >= 1);
+});
+
+test('Word (.docx) exporters produce valid OpenXML ZIP documents', async () => {
+  const p = {
+    ...makeFixture(),
+    sheets: [
+      {
+        id: 's1',
+        category: 'character',
+        name: 'Deniz',
+        subtitle: 'Captain',
+        tags: [],
+        summary: 'Lead protagonist',
+        fields: { role: 'Protagonist' },
+        customFields: [{ id: 'cf1', key: 'Ship', value: 'Avalon' }],
+        gallery: [],
+        linkedIds: [],
+      },
+    ],
+  };
+  for (const fn of [generateScreenplayDocx, generateNovelDocx, generateBibleDocx]) {
+    const bytes = await fn(p);
+    assert.ok(bytes instanceof Uint8Array);
+    assert.ok(bytes.length > 2000, 'docx buffer should be substantial');
+    assert.equal(bytes[0], 0x50); // P
+    assert.equal(bytes[1], 0x4b); // K
+    assert.equal(bytes[2], 0x03);
+    assert.equal(bytes[3], 0x04);
+  }
+});
+
+test('character SVG builder generates valid SVG markup', () => {
+  const d = defaultCharacterDesign(true);
+  const svg = renderCharacterSvg(d);
+  assert.ok(svg.startsWith('<svg'));
+  assert.ok(svg.includes('</svg>'));
+  assert.ok(svg.includes(d.outfitPrimary));
 });
