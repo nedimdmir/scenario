@@ -198,10 +198,11 @@ test('Word (.docx) exporters produce valid OpenXML ZIP documents', async () => {
   }
 });
 
-test('character SVG builder generates valid SVG markup', () => {
+test('character SVG builder generates valid 4:5 vertical SVG markup', () => {
   const d = defaultCharacterDesign(true);
   const svg = renderCharacterSvg(d);
   assert.ok(svg.startsWith('<svg'));
+  assert.ok(svg.includes('viewBox="0 0 320 400"'));
   assert.ok(svg.includes('</svg>'));
   assert.ok(svg.includes(d.outfitPrimary));
 });

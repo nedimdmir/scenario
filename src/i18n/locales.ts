@@ -545,6 +545,20 @@ const en = {
   map_zoomReset: 'Reset Zoom',
   hub_deleteTitle: 'Delete Project',
   hub_deleteWarning: 'This encrypted project and all its embedded images will be permanently removed from Scenario Studio.',
+
+  // v2.3
+  ui_tools: 'Tools',
+  ui_chapterMeta: 'Chapter Details',
+  ui_navWriting: 'Writing',
+  ui_navWorld: 'World & Visuals',
+  ui_navPlan: 'Planning',
+  ui_undo: 'Undo',
+  ui_redo: 'Redo',
+  hub_transferBtn: 'Transfer to PC (.scnproj)',
+  hub_transferDone: 'Project package exported — open it in Scenario Studio on any PC.',
+  hub_importDone: 'Project imported into vault',
+  timer_focus: 'Focus Timer',
+  timer_done: 'Focus sprint complete!',
 };
 
 export type TranslationKey = keyof typeof en;
@@ -1090,6 +1104,19 @@ const tr: LocaleDict = {
   map_zoomReset: 'Sıfırla',
   hub_deleteTitle: 'Projeyi Sil',
   hub_deleteWarning: 'Bu şifreli proje ve içerisindeki tüm gömülü görseller Scenario Studio kasasından kalıcı olarak silinecek.',
+
+  ui_tools: 'Araçlar',
+  ui_chapterMeta: 'Bölüm Detayları',
+  ui_navWriting: 'Yazım',
+  ui_navWorld: 'Dünya & Görsel',
+  ui_navPlan: 'Planlama',
+  ui_undo: 'Geri Al',
+  ui_redo: 'Yinele',
+  hub_transferBtn: "Başka PC'ye Taşı (.scnproj)",
+  hub_transferDone: 'Proje paketi dışa aktarıldı — başka bilgisayarda Scenario Studio ile açabilirsiniz.',
+  hub_importDone: 'Proje kasaya aktarıldı',
+  timer_focus: 'Odak Sayacı',
+  timer_done: 'Odak süresi tamamlandı!',
 };
 
 const de: LocaleDict = {
@@ -1372,6 +1399,10 @@ const de: LocaleDict = {
   cd_backToChars: 'Zurück zu Figuren',
   action_clearImage: 'Bild entfernen',
   hub_deleteTitle: 'Projekt löschen',
+  ui_tools: 'Werkzeuge',
+  ui_navWriting: 'Schreiben',
+  ui_navWorld: 'Welt & Grafik',
+  ui_navPlan: 'Planung',
 };
 
 const es: LocaleDict = {
@@ -1584,6 +1615,10 @@ const es: LocaleDict = {
   cd_backToChars: 'Volver a Personajes',
   action_clearImage: 'Quitar Imagen',
   hub_deleteTitle: 'Eliminar Proyecto',
+  ui_tools: 'Herramientas',
+  ui_navWriting: 'Escritura',
+  ui_navWorld: 'Mundo y Gráficos',
+  ui_navPlan: 'Planificación',
 };
 
 const fr: LocaleDict = {
@@ -1796,6 +1831,10 @@ const fr: LocaleDict = {
   cd_backToChars: 'Retour aux Personnages',
   action_clearImage: 'Supprimer Image',
   hub_deleteTitle: 'Supprimer le Projet',
+  ui_tools: 'Outils',
+  ui_navWriting: 'Écriture',
+  ui_navWorld: 'Monde & Visuels',
+  ui_navPlan: 'Planification',
 };
 
 export const LOCALES: Record<LanguageCode, LocaleDict> = {

@@ -7,6 +7,7 @@ import {
   ArrowDown,
   ArrowUp,
   Bold,
+  ChevronDown,
   Clapperboard,
   FileDown,
   Heading2,
@@ -70,6 +71,8 @@ export function NovelView({
 }: Props) {
   const [activeId, setActiveId] = useState<string>(project.chapters[0]?.id ?? '');
   const [focusMode, setFocusMode] = useState(false);
+  const [showMeta, setShowMeta] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [textColor, setTextColor] = useState('#1c1d22');
   const [hlColor, setHlColor] = useState('#fef08a');
@@ -398,6 +401,21 @@ export function NovelView({
         </div>
 
         {!focusMode && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <input
+              className="input"
+              style={{ fontSize: 18, fontWeight: 700, border: 'none', background: 'transparent', padding: '4px 2px', flex: 1 }}
+              value={active.title}
+              placeholder={t(lang, 'novel_chapterTitle')}
+              onChange={(e) => updateChapter(active.id, { title: e.target.value })}
+            />
+            <button className={`btn btn-sm ${showMeta ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setShowMeta((v) => !v)}>
+              {t(lang, 'ui_chapterMeta')} <ChevronDown size={12} />
+            </button>
+          </div>
+        )}
+
+        {!focusMode && showMeta && (
           <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 14 }}>
             <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: 8 }}>
               <div>
@@ -532,12 +550,20 @@ export function NovelView({
           </span>
         </div>
         <div className="toolbar-group">
-          <button className="btn btn-sm" onClick={onConvertToScreenplay}>
-            <Clapperboard size={13} /> {t(lang, 'convert_bookToScript')}
-          </button>
-          <button className="btn btn-sm" onClick={onExportMarkdown}><FileDown size={13} /> .md</button>
-          <button className="btn btn-sm" onClick={onExportDocx}><FileDown size={13} /> .docx</button>
-          <button className="btn btn-sm btn-primary" onClick={onExportPdf}><FileDown size={13} /> PDF</button>
+          <div className="dropdown">
+            <button className="btn btn-sm" onClick={() => setToolsOpen((v) => !v)}>
+              {t(lang, 'ui_tools')} <ChevronDown size={12} />
+            </button>
+            {toolsOpen && (
+              <div className="dropdown-menu">
+                <button className="dropdown-item" onClick={() => { setToolsOpen(false); onConvertToScreenplay(); }}><Clapperboard size={13} /> {t(lang, 'convert_bookToScript')}</button>
+                <div className="dropdown-sep" />
+                <button className="dropdown-item" onClick={() => { setToolsOpen(false); onExportMarkdown(); }}><FileDown size={13} /> .md</button>
+                <button className="dropdown-item" onClick={() => { setToolsOpen(false); onExportDocx(); }}><FileDown size={13} /> .docx</button>
+                <button className="dropdown-item" onClick={() => { setToolsOpen(false); onExportPdf(); }}><FileDown size={13} /> PDF</button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

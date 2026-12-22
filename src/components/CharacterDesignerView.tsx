@@ -225,13 +225,15 @@ export function CharacterDesignerView({
         ) : (
           <div className="scroll-area">
             <div style={{ display: 'grid', gridTemplateColumns: 'minmax(290px, 340px) minmax(260px, 1fr) minmax(260px, 320px)', gap: 18, alignItems: 'start' }}>
-              {/* Live SVG Preview + Palette */}
+              {/* Live SVG Preview (Instagram 4:5 vertical portrait) + Palette */}
               <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div
                   style={{
                     width: '100%',
-                    aspectRatio: '1 / 1',
-                    borderRadius: 12,
+                    maxWidth: 300,
+                    margin: '0 auto',
+                    aspectRatio: '4 / 5',
+                    borderRadius: 14,
                     overflow: 'hidden',
                     border: '2px solid var(--border)',
                     boxShadow: 'var(--shadow)',
@@ -480,7 +482,7 @@ export function CharacterDesignerView({
         <SketchModal
           lang={lang}
           title={active.name}
-          aspectRatio="4:3"
+          aspectRatio="4:5"
           initialImage={active.image}
           showAnatomyOption
           onClose={() => setSketchOpen(false)}

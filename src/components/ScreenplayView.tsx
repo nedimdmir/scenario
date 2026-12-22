@@ -84,9 +84,10 @@ export function ScreenplayView({
 }: Props) {
   const [focusId, setFocusId] = useState<string | null>(project.script[0]?.id ?? null);
   const [showBreakdown, setShowBreakdown] = useState(false);
-  const [showStages, setShowStages] = useState(true);
+  const [showStages, setShowStages] = useState(false);
   const [showTreatment, setShowTreatment] = useState(false);
   const [showSceneNums, setShowSceneNums] = useState(true);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [sceneSearch, setSceneSearch] = useState('');
   const [suggIdx, setSuggIdx] = useState(0);
   const [suggDismissed, setSuggDismissed] = useState(false);
@@ -378,48 +379,52 @@ export function ScreenplayView({
           <span className="badge" style={{ color: 'var(--accent)' }}>{t(lang, 'script_doubleTabHint')}</span>
         </div>
         <div className="toolbar-group">
-          <button className={`btn btn-sm ${showSceneNums ? 'btn-primary' : ''}`} onClick={() => setShowSceneNums((v) => !v)} title={t(lang, 'script_sceneNumbers')}>
-            <Hash size={13} />
+          <button className="btn btn-sm btn-ghost" onClick={() => setShowStages((v) => !v)}>
+            {showStages ? <ChevronUp size={13} /> : <ChevronDown size={13} />} {t(lang, 'script_stages')}
           </button>
-          <button className="btn btn-sm" onClick={() => setShowTreatment(true)}>
-            <FileText size={13} /> {t(lang, 'script_treatment')}
-          </button>
-          <button className="btn btn-sm" onClick={onConvertFromBook}>
-            <BookOpen size={13} /> {t(lang, 'convert_bookToScript')}
-          </button>
-          <button className="btn btn-sm" onClick={() => setShowBreakdown(true)}>
-            <BarChart3 size={13} /> {t(lang, 'script_breakdown')}
-          </button>
-          <button className="btn btn-sm" onClick={onImportFountain}><FileUp size={13} /> .fountain</button>
-          <button className="btn btn-sm" onClick={onExportFountain}><FileDown size={13} /> .fountain</button>
-          <button className="btn btn-sm" onClick={onExportFdx}><FileDown size={13} /> .fdx</button>
-          <button className="btn btn-sm" onClick={onExportDocx}><FileDown size={13} /> .docx</button>
-          <button className="btn btn-sm" onClick={onExportPdf}><FileDown size={13} /> PDF</button>
+          <div className="dropdown">
+            <button className="btn btn-sm" onClick={() => setToolsOpen((v) => !v)}>
+              {t(lang, 'ui_tools')} <ChevronDown size={12} />
+            </button>
+            {toolsOpen && (
+              <div className="dropdown-menu">
+                <button className="dropdown-item" onClick={() => { setToolsOpen(false); setShowSceneNums((v) => !v); }}><Hash size={13} /> {t(lang, 'script_sceneNumbers')}</button>
+                <button className="dropdown-item" onClick={() => { setToolsOpen(false); setShowTreatment(true); }}><FileText size={13} /> {t(lang, 'script_treatment')}</button>
+                <button className="dropdown-item" onClick={() => { setToolsOpen(false); setShowBreakdown(true); }}><BarChart3 size={13} /> {t(lang, 'script_breakdown')}</button>
+                <button className="dropdown-item" onClick={() => { setToolsOpen(false); onConvertFromBook(); }}><BookOpen size={13} /> {t(lang, 'convert_bookToScript')}</button>
+                <div className="dropdown-sep" />
+                <button className="dropdown-item" onClick={() => { setToolsOpen(false); onImportFountain(); }}><FileUp size={13} /> {t(lang, 'import_fountain')}</button>
+                <button className="dropdown-item" onClick={() => { setToolsOpen(false); onExportFountain(); }}><FileDown size={13} /> .fountain</button>
+                <button className="dropdown-item" onClick={() => { setToolsOpen(false); onExportFdx(); }}><FileDown size={13} /> .fdx</button>
+                <button className="dropdown-item" onClick={() => { setToolsOpen(false); onExportDocx(); }}><FileDown size={13} /> .docx</button>
+                <button className="dropdown-item" onClick={() => { setToolsOpen(false); onExportPdf(); }}><FileDown size={13} /> PDF</button>
+              </div>
+            )}
+          </div>
           <button className="btn btn-sm btn-primary" onClick={onSyncStoryboard}>
             <Film size={13} /> {t(lang, 'script_syncBoard')}
           </button>
         </div>
       </div>
 
-      {/* Gentle Non-Forcing Writing Stages Guide */}
-      <div style={{ background: 'var(--bg-elev)', borderBottom: '1px solid var(--border)', padding: '5px 16px', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <button className="btn btn-ghost btn-sm" style={{ padding: '2px 6px', fontSize: 11 }} onClick={() => setShowStages((v) => !v)}>
-          {showStages ? <ChevronUp size={12} /> : <ChevronDown size={12} />} {t(lang, 'script_stages')}
-        </button>
-        {showStages && stages.map((st) => {
-          const done = completedStages.includes(st.id);
-          return (
-            <div key={st.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: done ? 'rgba(16,185,129,0.12)' : 'var(--bg-panel)', border: `1px solid ${done ? 'rgba(16,185,129,0.35)' : 'var(--border)'}`, borderRadius: 999, padding: '2px 9px', fontSize: 11 }}>
-              <button style={{ border: 'none', background: 'transparent', padding: 0, color: done ? 'var(--success)' : 'var(--text-dim)', display: 'flex' }} onClick={() => toggleStage(st.id)}>
-                {done ? <CheckSquare size={12} /> : <Square size={12} />}
-              </button>
-              <button style={{ border: 'none', background: 'transparent', padding: 0, color: done ? 'var(--success)' : 'var(--text-muted)', fontWeight: 500 }} onClick={st.run}>
-                {st.label}
-              </button>
-            </div>
-          );
-        })}
-      </div>
+      {/* Gentle Non-Forcing Writing Stages Guide (collapsible) */}
+      {showStages && (
+        <div style={{ background: 'var(--bg-elev)', borderBottom: '1px solid var(--border)', padding: '6px 16px', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {stages.map((st) => {
+            const done = completedStages.includes(st.id);
+            return (
+              <div key={st.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: done ? 'rgba(16,185,129,0.12)' : 'var(--bg-panel)', border: `1px solid ${done ? 'rgba(16,185,129,0.35)' : 'var(--border)'}`, borderRadius: 999, padding: '2px 9px', fontSize: 11 }}>
+                <button style={{ border: 'none', background: 'transparent', padding: 0, color: done ? 'var(--success)' : 'var(--text-dim)', display: 'flex' }} onClick={() => toggleStage(st.id)}>
+                  {done ? <CheckSquare size={12} /> : <Square size={12} />}
+                </button>
+                <button style={{ border: 'none', background: 'transparent', padding: 0, color: done ? 'var(--success)' : 'var(--text-muted)', fontWeight: 500 }} onClick={st.run}>
+                  {st.label}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Block type quick insert bar */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '6px 16px', background: 'var(--bg-panel)', borderBottom: '1px solid var(--border)', flexWrap: 'wrap' }}>

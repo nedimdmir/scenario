@@ -58,7 +58,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force release | Out-Null
-          Copy-Item src-tauri/target/release/scenario-studio.exe release/Scenario-Studio-2.2.0-win-portable.exe
+          Copy-Item src-tauri/target/release/scenario-studio.exe release/Scenario-Studio-2.3.0-win-portable.exe
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4

@@ -884,6 +884,10 @@ button { cursor: pointer; }
   justify-content: center;
   overflow: hidden;
 }
+.bible-card-media.portrait {
+  height: auto;
+  aspect-ratio: 4 / 5;
+}
 .bible-card-media img {
   width: 100%;
   height: 100%;
@@ -945,6 +949,10 @@ button { cursor: pointer; }
   justify-content: center;
   cursor: pointer;
 }
+.bible-avatar.portrait {
+  width: 80px;
+  height: 100px;
+}
 .bible-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .avatar-clear-btn {
   position: absolute;
@@ -989,4 +997,14 @@ button { cursor: pointer; }
   border-radius: var(--radius);
   border: 1px solid var(--border-strong);
   background: #0d121d;
+}
+
+/* v2.3 Calm Grouped Sidebar */
+.sidebar-section-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-dim);
+  padding: 6px 12px 3px;
 }

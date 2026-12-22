@@ -32,6 +32,7 @@ interface Props {
   onNavigate: (sec: NavSection) => void;
   onOpenSheet: (sheetId: string) => void;
   onSetPassword: (newPw: string | null) => Promise<void>;
+  onExportPackage: () => Promise<void>;
   onCreateSnapshot: (name: string) => void;
   onRestoreSnapshot: (snap: ProjectSnapshot) => void;
   onDeleteSnapshot: (id: string) => void;
@@ -56,6 +57,7 @@ export function DashboardView({
   onNavigate,
   onOpenSheet,
   onSetPassword,
+  onExportPackage,
   onCreateSnapshot,
   onRestoreSnapshot,
   onDeleteSnapshot,
@@ -235,9 +237,9 @@ export function DashboardView({
                     transition: 'border-color 0.14s',
                   }}
                 >
-                  <div style={{ width: 46, height: 46, borderRadius: '50%', overflow: 'hidden', border: `2px solid ${sheet.color || 'var(--accent)'}`, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-panel)' }}>
+                  <div style={{ width: 48, height: 60, borderRadius: 8, overflow: 'hidden', border: `2px solid ${sheet.color || 'var(--accent)'}`, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-panel)' }}>
                     {sheet.image ? (
-                      <img src={sheet.image} alt={sheet.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      <img src={sheet.image} alt={sheet.name} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center top' }} />
                     ) : (
                       <User size={18} color="var(--text-dim)" />
                     )}
@@ -370,6 +372,9 @@ export function DashboardView({
                   <Unlock size={13} /> {t(lang, 'sec_removePassword')}
                 </button>
               )}
+              <button className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={onExportPackage}>
+                <Upload size={13} /> {t(lang, 'hub_transferBtn')}
+              </button>
             </div>
           </div>
 

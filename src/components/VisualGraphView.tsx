@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import {
+  ChevronDown,
   FileDown,
   LayoutGrid,
   Link2,
@@ -58,7 +59,6 @@ const REL_COLORS: Record<RelationType, string> = {
 };
 
 const REL_TYPES: RelationType[] = ['ally', 'enemy', 'family', 'romance', 'owns', 'locatedIn', 'member', 'custom'];
-
 const SNAP_RADIUS = 85;
 
 function findNearestNode(nodes: GraphNode[], pt: { x: number; y: number }, excludeId?: string): GraphNode | null {
@@ -85,13 +85,14 @@ export function VisualGraphView({
   const { nodes, edges } = project.graph;
   const drawings = project.graph.drawings ?? [];
 
-  // Always mirror latest graph so rapid pointermove events never read stale edges/drawings
   const graphRef = useRef({ nodes, edges, drawings });
   graphRef.current = { nodes, edges, drawings };
 
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [tool, setTool] = useState<ToolMode>('select');
+  const [showDrawBar, setShowDrawBar] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [drawColor, setDrawColor] = useState('#f5b44b');
   const [drawWidth, setDrawWidth] = useState(3);
   const [search, setSearch] = useState('');
@@ -99,6 +100,7 @@ export function VisualGraphView({
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [sheetPick, setSheetPick] = useState('');
   const [activeStroke, setActiveStroke] = useState<GraphDrawing | null>(null);
+  const [pendingText, setPendingText] = useState<{ pt: { x: number; y: number }; value: string } | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{ id: string; startX: number; startY: number; origX: number; origY: number } | null>(null);
@@ -111,6 +113,21 @@ export function VisualGraphView({
       x: Math.round((clientX - rect.left - pan.x) / zoom),
       y: Math.round((clientY - rect.top - pan.y) / zoom),
     };
+  };
+
+  const syncDrawingEndpoints = (dr: GraphDrawing, nodeMap: Map<string, GraphNode>): GraphDrawing => {
+    if (!dr.fromNodeId && !dr.toNodeId) return dr;
+    const pts = [...dr.points];
+    if (pts.length === 0) return dr;
+    if (dr.fromNodeId) {
+      const fn = nodeMap.get(dr.fromNodeId);
+      if (fn) pts[0] = { x: fn.x, y: fn.y };
+    }
+    if (dr.toNodeId) {
+      const tn = nodeMap.get(dr.toNodeId);
+      if (tn) pts[pts.length - 1] = { x: tn.x, y: tn.y };
+    }
+    return { ...dr, points: pts };
   };
 
   const addSheetNode = (sheetId: string) => {
@@ -163,26 +180,11 @@ export function VisualGraphView({
       return { ...n, x: Math.round(cx + Math.cos(a) * rx), y: Math.round(cy + Math.sin(a) * ry) };
     });
     const byIdNew = new Map(nextNodes.map((n) => [n.id, n]));
-    const nextDrawings = drawings.map((dr) => syncDrawingEndpoints(dr, byIdNew));
-    onChangeGraph({ nodes: nextNodes, edges, drawings: nextDrawings });
-  };
-
-  const syncDrawingEndpoints = (dr: GraphDrawing, nodeMap: Map<string, GraphNode>): GraphDrawing => {
-    if (!dr.fromNodeId && !dr.toNodeId) return dr;
-    const pts = [...dr.points];
-    if (pts.length === 0) return dr;
-    if (dr.fromNodeId) {
-      const fn = nodeMap.get(dr.fromNodeId);
-      if (fn) pts[0] = { x: fn.x, y: fn.y };
-    }
-    if (dr.toNodeId) {
-      const tn = nodeMap.get(dr.toNodeId);
-      if (tn) pts[pts.length - 1] = { x: tn.x, y: tn.y };
-    }
-    return { ...dr, points: pts };
+    onChangeGraph({ nodes: nextNodes, edges, drawings: drawings.map((dr) => syncDrawingEndpoints(dr, byIdNew)) });
   };
 
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    setToolsOpen(false);
     if (tool === 'select') {
       setSelectedEdgeId(null);
       panRef.current = { startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y };
@@ -190,20 +192,13 @@ export function VisualGraphView({
       return;
     }
     if (tool === 'connect') {
-      setSelectedEdgeId(null);
       setConnectFrom(null);
+      setSelectedEdgeId(null);
       return;
     }
     const pt = toStageCoords(e.clientX, e.clientY);
     if (tool === 'text') {
-      const txt = window.prompt(t(lang, 'sketch_textPrompt'));
-      if (txt) {
-        onChangeGraph({
-          nodes,
-          edges,
-          drawings: [...drawings, { id: `gd_${Date.now().toString(36)}`, kind: 'text', color: drawColor, width: drawWidth, points: [pt], text: txt }],
-        });
-      }
+      setPendingText({ pt, value: '' });
       return;
     }
     setActiveStroke({ id: `gd_${Date.now().toString(36)}`, kind: tool, color: drawColor, width: drawWidth, points: [pt] });
@@ -271,19 +266,13 @@ export function VisualGraphView({
       if (activeStroke.points.length >= 2) {
         const cur = graphRef.current;
         let finalized: GraphDrawing = activeStroke;
-        // Anchor arrow/freehand endpoints to nearby nodes so they follow nodes when dragged!
         if (activeStroke.kind === 'arrow' || activeStroke.kind === 'freehand') {
           const pts = [...activeStroke.points];
           const fromNode = findNearestNode(cur.nodes, pts[0]);
           const toNode = findNearestNode(cur.nodes, pts[pts.length - 1], fromNode?.id);
           if (fromNode) pts[0] = { x: fromNode.x, y: fromNode.y };
           if (toNode) pts[pts.length - 1] = { x: toNode.x, y: toNode.y };
-          finalized = {
-            ...activeStroke,
-            points: pts,
-            fromNodeId: fromNode?.id,
-            toNodeId: toNode?.id,
-          };
+          finalized = { ...activeStroke, points: pts, fromNodeId: fromNode?.id, toNodeId: toNode?.id };
         }
         onChangeGraph({ nodes: cur.nodes, edges: cur.edges, drawings: [...cur.drawings, finalized] });
       }
@@ -305,29 +294,30 @@ export function VisualGraphView({
     });
   };
 
+  const commitTextNote = () => {
+    if (pendingText && pendingText.value.trim()) {
+      const cur = graphRef.current;
+      onChangeGraph({
+        nodes: cur.nodes,
+        edges: cur.edges,
+        drawings: [...cur.drawings, { id: `gd_${Date.now().toString(36)}`, kind: 'text', color: drawColor, width: drawWidth, points: [pendingText.pt], text: pendingText.value.trim() }],
+      });
+    }
+    setPendingText(null);
+  };
+
   const byId = new Map(nodes.map((n) => [n.id, n]));
 
   const renderDrawing = (d: GraphDrawing) => {
     const resolved = syncDrawingEndpoints(d, byId);
     if (resolved.kind === 'freehand' && resolved.points.length >= 2) {
-      return (
-        <polyline
-          key={resolved.id}
-          points={resolved.points.map((p) => `${p.x},${p.y}`).join(' ')}
-          fill="none"
-          stroke={resolved.color}
-          strokeWidth={resolved.width}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      );
+      return <polyline key={resolved.id} points={resolved.points.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke={resolved.color} strokeWidth={resolved.width} strokeLinecap="round" strokeLinejoin="round" />;
     }
     if (resolved.kind === 'arrow' && resolved.points.length >= 2) {
       const a = resolved.points[0];
       const b = resolved.points[resolved.points.length - 1];
       const ang = Math.atan2(b.y - a.y, b.x - a.x);
       const head = 12 + resolved.width * 2;
-      // Shorten line tip slightly when attached to a node so arrowhead stays visible around node pill
       const tipDist = resolved.toNodeId ? 44 : 0;
       const ex = b.x - Math.cos(ang) * tipDist;
       const ey = b.y - Math.sin(ang) * tipDist;
@@ -358,6 +348,7 @@ export function VisualGraphView({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+      {/* Clean Single Primary Toolbar */}
       <div className="view-toolbar">
         <div className="toolbar-group">
           <h2 className="view-title">{t(lang, 'graph_title')}</h2>
@@ -365,7 +356,26 @@ export function VisualGraphView({
             <Search size={12} style={{ position: 'absolute', left: 9, top: 8, color: 'var(--text-dim)' }} />
             <input className="input" style={{ padding: '4px 8px 4px 26px', fontSize: 12 }} placeholder={t(lang, 'search_graph')} value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
+          <div className="toolbar-sep" />
+          <button className={`btn btn-sm ${tool === 'select' ? 'btn-primary' : 'btn-ghost'}`} onClick={() => { setTool('select'); setConnectFrom(null); }}>
+            <MousePointer2 size={13} /> Select
+          </button>
+          <button className={`btn btn-sm ${tool === 'connect' ? 'btn-primary' : 'btn-ghost'}`} onClick={() => { setTool('connect'); setConnectFrom(null); }}>
+            <Link2 size={13} /> {tool === 'connect' && connectFrom ? t(lang, 'graph_connecting') : t(lang, 'graph_connect')}
+          </button>
+          <button
+            className={`btn btn-sm ${showDrawBar ? 'btn-primary' : 'btn-ghost'}`}
+            onClick={() => {
+              const next = !showDrawBar;
+              setShowDrawBar(next);
+              if (next && (tool === 'select' || tool === 'connect')) setTool('freehand');
+              if (!next && tool !== 'select' && tool !== 'connect') setTool('select');
+            }}
+          >
+            <Pen size={13} /> {t(lang, 'graph_drawMode')}
+          </button>
         </div>
+
         <div className="toolbar-group">
           <select className="select select-compact" value={sheetPick} onChange={(e) => addSheetNode(e.target.value)}>
             <option value="">+ {t(lang, 'graph_addNode')}</option>
@@ -373,121 +383,158 @@ export function VisualGraphView({
               <option key={s.id} value={s.id}>[{t(lang, `cat_badge_${s.category}` as const)}] {s.name}</option>
             ))}
           </select>
-          <button className="btn btn-sm" onClick={addAllSheets}><Plus size={13} /> {t(lang, 'graph_addAll')}</button>
-          <button className="btn btn-sm" onClick={autoLayout}><LayoutGrid size={13} /> {t(lang, 'graph_autoLayout')}</button>
-          <button className="btn btn-sm btn-icon" onClick={() => setZoom((z) => Math.max(0.4, +(z - 0.1).toFixed(2)))}><ZoomOut size={13} /></button>
-          <span style={{ fontSize: 11.5, minWidth: 38, textAlign: 'center', color: 'var(--text-muted)' }}>{Math.round(zoom * 100)}%</span>
-          <button className="btn btn-sm btn-icon" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}><RotateCcw size={13} /></button>
-          <button className="btn btn-sm btn-icon" onClick={() => setZoom((z) => Math.min(2.2, +(z + 0.1).toFixed(2)))}><ZoomIn size={13} /></button>
-          <button className="btn btn-sm" onClick={onExportSvg}><FileDown size={13} /> SVG</button>
+          <div className="toolbar-group">
+            <button className="btn btn-sm btn-icon btn-ghost" onClick={() => setZoom((z) => Math.max(0.4, +(z - 0.1).toFixed(2)))}><ZoomOut size={13} /></button>
+            <span style={{ fontSize: 11.5, minWidth: 38, textAlign: 'center', color: 'var(--text-muted)' }}>{Math.round(zoom * 100)}%</span>
+            <button className="btn btn-sm btn-icon btn-ghost" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}><RotateCcw size={13} /></button>
+            <button className="btn btn-sm btn-icon btn-ghost" onClick={() => setZoom((z) => Math.min(2.2, +(z + 0.1).toFixed(2)))}><ZoomIn size={13} /></button>
+          </div>
+          <div className="dropdown">
+            <button className="btn btn-sm" onClick={() => setToolsOpen((v) => !v)}>
+              {t(lang, 'ui_tools')} <ChevronDown size={12} />
+            </button>
+            {toolsOpen && (
+              <div className="dropdown-menu">
+                <button className="dropdown-item" onClick={() => { setToolsOpen(false); addAllSheets(); }}><Plus size={13} /> {t(lang, 'graph_addAll')}</button>
+                <button className="dropdown-item" onClick={() => { setToolsOpen(false); autoLayout(); }}><LayoutGrid size={13} /> {t(lang, 'graph_autoLayout')}</button>
+                <div className="dropdown-sep" />
+                <button className="dropdown-item" onClick={() => { setToolsOpen(false); onChangeGraph({ nodes, edges, drawings: drawings.slice(0, -1) }); }}><Undo2 size={13} /> {t(lang, 'graph_undoDraw')}</button>
+                <button className="dropdown-item" onClick={() => { setToolsOpen(false); onChangeGraph({ nodes, edges, drawings: [] }); }}><Trash2 size={13} /> {t(lang, 'graph_clearDrawings')}</button>
+                <div className="dropdown-sep" />
+                <button className="dropdown-item" onClick={() => { setToolsOpen(false); onExportSvg(); }}><FileDown size={13} /> SVG</button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 16px', background: 'var(--bg-panel)', borderBottom: '1px solid var(--border)', flexWrap: 'wrap' }}>
-        <button className={`btn btn-sm ${tool === 'select' ? 'btn-primary' : ''}`} onClick={() => { setTool('select'); setConnectFrom(null); }}>
-          <MousePointer2 size={13} /> Select
-        </button>
-        <button className={`btn btn-sm ${tool === 'connect' ? 'btn-primary' : ''}`} onClick={() => { setTool('connect'); setConnectFrom(null); }}>
-          <Link2 size={13} /> {tool === 'connect' && connectFrom ? t(lang, 'graph_connecting') : t(lang, 'graph_connect')}
-        </button>
-        <div className="toolbar-sep" />
-        <button className={`btn btn-sm ${tool === 'freehand' ? 'btn-primary' : ''}`} onClick={() => setTool('freehand')}><Pen size={13} /> {t(lang, 'graph_drawPen')}</button>
-        <button className={`btn btn-sm ${tool === 'arrow' ? 'btn-primary' : ''}`} onClick={() => setTool('arrow')}><MoveUpRight size={13} /> {t(lang, 'graph_drawArrow')}</button>
-        <button className={`btn btn-sm ${tool === 'box' ? 'btn-primary' : ''}`} onClick={() => setTool('box')}><Square size={13} /> {t(lang, 'graph_drawBox')}</button>
-        <button className={`btn btn-sm ${tool === 'text' ? 'btn-primary' : ''}`} onClick={() => setTool('text')}><Type size={13} /> {t(lang, 'graph_drawText')}</button>
-        <input type="color" value={drawColor} onChange={(e) => setDrawColor(e.target.value)} style={{ width: 24, height: 24, border: 'none', background: 'transparent', padding: 0 }} />
-        <input type="range" min={1} max={10} value={drawWidth} onChange={(e) => setDrawWidth(Number(e.target.value))} style={{ width: 64 }} />
-        <div className="toolbar-group" style={{ marginLeft: 'auto' }}>
-          <button className="btn btn-sm" disabled={drawings.length === 0} onClick={() => onChangeGraph({ nodes, edges, drawings: drawings.slice(0, -1) })}>
+      {/* Collapsible Draw Sub-bar (shown only when Draw is active) */}
+      {showDrawBar && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 16px', background: 'var(--bg-panel)', borderBottom: '1px solid var(--border)', flexWrap: 'wrap' }}>
+          <button className={`btn btn-sm ${tool === 'freehand' ? 'btn-primary' : ''}`} onClick={() => setTool('freehand')}><Pen size={13} /> {t(lang, 'graph_drawPen')}</button>
+          <button className={`btn btn-sm ${tool === 'arrow' ? 'btn-primary' : ''}`} onClick={() => setTool('arrow')}><MoveUpRight size={13} /> {t(lang, 'graph_drawArrow')}</button>
+          <button className={`btn btn-sm ${tool === 'box' ? 'btn-primary' : ''}`} onClick={() => setTool('box')}><Square size={13} /> {t(lang, 'graph_drawBox')}</button>
+          <button className={`btn btn-sm ${tool === 'text' ? 'btn-primary' : ''}`} onClick={() => setTool('text')}><Type size={13} /> {t(lang, 'graph_drawText')}</button>
+          <input type="color" value={drawColor} onChange={(e) => setDrawColor(e.target.value)} style={{ width: 24, height: 24, border: 'none', background: 'transparent', padding: 0 }} />
+          <input type="range" min={1} max={10} value={drawWidth} onChange={(e) => setDrawWidth(Number(e.target.value))} style={{ width: 64 }} />
+          <button className="btn btn-sm btn-ghost" style={{ marginLeft: 'auto' }} disabled={drawings.length === 0} onClick={() => onChangeGraph({ nodes, edges, drawings: drawings.slice(0, -1) })}>
             <Undo2 size={13} /> {t(lang, 'graph_undoDraw')}
           </button>
-          <button className="btn btn-sm btn-danger" disabled={drawings.length === 0} onClick={() => onChangeGraph({ nodes, edges, drawings: [] })}>
-            <Trash2 size={13} /> {t(lang, 'graph_clearDrawings')}
-          </button>
         </div>
-      </div>
+      )}
 
-      <div
-        ref={stageRef}
-        className="graph-stage"
-        style={{ cursor: tool === 'select' ? 'grab' : 'crosshair' }}
-        onPointerDown={handleStagePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-      >
-        <div style={{ position: 'absolute', inset: 0, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: '0 0' }}>
-          <svg style={{ position: 'absolute', inset: 0, width: 2600, height: 1800, overflow: 'visible', pointerEvents: 'none' }}>
-            {drawings.map(renderDrawing)}
-            {activeStroke && renderDrawing(activeStroke)}
-          </svg>
+      {/* Wrapper keeps Edge Editor card OUTSIDE .graph-stage so clicks NEVER clear selection! */}
+      <div style={{ position: 'relative', flex: 1, display: 'flex', minHeight: 0 }}>
+        <div
+          ref={stageRef}
+          className="graph-stage"
+          style={{ cursor: tool === 'select' ? 'grab' : 'crosshair' }}
+          onPointerDown={handleStagePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+        >
+          <div style={{ position: 'absolute', inset: 0, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: '0 0' }}>
+            <svg style={{ position: 'absolute', inset: 0, width: 2600, height: 1800, overflow: 'visible', pointerEvents: 'none' }}>
+              {drawings.map(renderDrawing)}
+              {activeStroke && renderDrawing(activeStroke)}
+            </svg>
 
-          <svg style={{ position: 'absolute', inset: 0, width: 2600, height: 1800, overflow: 'visible' }}>
-            {edges.map((e) => {
-              const a = byId.get(e.fromId);
-              const b = byId.get(e.toId);
-              if (!a || !b) return null;
-              const mx = (a.x + b.x) / 2;
-              const my = (a.y + b.y) / 2;
-              const isSel = selectedEdgeId === e.id;
+            <svg style={{ position: 'absolute', inset: 0, width: 2600, height: 1800, overflow: 'visible' }}>
+              {edges.map((e) => {
+                const a = byId.get(e.fromId);
+                const b = byId.get(e.toId);
+                if (!a || !b) return null;
+                const mx = (a.x + b.x) / 2;
+                const my = (a.y + b.y) / 2;
+                const isSel = selectedEdgeId === e.id;
+                return (
+                  <g
+                    key={e.id}
+                    style={{ cursor: 'pointer' }}
+                    onPointerDown={(ev) => {
+                      ev.stopPropagation();
+                      setSelectedEdgeId(e.id);
+                    }}
+                  >
+                    <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={18} />
+                    <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={e.color} strokeWidth={isSel ? 3.5 : 2.4} strokeDasharray={e.relationType === 'enemy' ? '6 4' : undefined} />
+                    <rect x={mx - 62} y={my - 12} width={124} height={24} rx={12} fill="#151923" stroke={isSel ? '#f5b44b' : e.color} strokeWidth={isSel ? 2 : 1.3} />
+                    <text x={mx} y={my + 4} fill="#e6eaf2" fontSize={10.5} fontWeight={600} textAnchor="middle">{e.label.slice(0, 18)}</text>
+                  </g>
+                );
+              })}
+            </svg>
+
+            {nodes.map((n) => {
+              const isFrom = connectFrom === n.id;
+              const match = sq ? n.label.toLowerCase().includes(sq) : true;
+              const border = isFrom ? '#ffffff' : n.color || CAT_COLORS[n.category];
               return (
-                <g key={e.id} style={{ cursor: 'pointer' }} onClick={(ev) => { ev.stopPropagation(); setSelectedEdgeId(e.id); }}>
-                  <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={16} />
-                  <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={e.color} strokeWidth={isSel ? 3.5 : 2.4} strokeDasharray={e.relationType === 'enemy' ? '6 4' : undefined} />
-                  <rect x={mx - 62} y={my - 11} width={124} height={22} rx={11} fill="#151923" stroke={isSel ? '#f5b44b' : e.color} strokeWidth={1.3} />
-                  <text x={mx} y={my + 4} fill="#e6eaf2" fontSize={10.5} fontWeight={600} textAnchor="middle">{e.label.slice(0, 18)}</text>
-                </g>
+                <div
+                  key={n.id}
+                  onPointerDown={(e) => handleNodePointerDown(e, n)}
+                  onDoubleClick={() => n.sheetId && onOpenSheet(n.sheetId)}
+                  style={{
+                    position: 'absolute',
+                    left: n.x,
+                    top: n.y,
+                    transform: 'translate(-50%, -50%)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '6px 12px 6px 6px',
+                    borderRadius: 999,
+                    background: 'var(--bg-panel)',
+                    border: `2px solid ${border}`,
+                    boxShadow: isFrom || (sq && match) ? '0 0 0 4px rgba(245,180,75,0.45)' : 'var(--shadow)',
+                    opacity: sq && !match ? 0.3 : 1,
+                    cursor: tool === 'select' ? 'grab' : 'crosshair',
+                    userSelect: 'none',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <div style={{ width: 34, height: 34, borderRadius: '50%', overflow: 'hidden', background: 'var(--bg-elev)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: border, flexShrink: 0 }}>
+                    {n.image ? <img src={n.image} alt={n.label} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center top' }} /> : n.label.slice(0, 2).toUpperCase()}
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: 12.5 }}>{n.label}</div>
+                    <div style={{ fontSize: 9.5, color: border, textTransform: 'uppercase', fontWeight: 700 }}>{t(lang, `cat_badge_${n.category}` as const)}</div>
+                  </div>
+                  <button className="btn btn-ghost btn-icon" style={{ padding: 2, marginLeft: 2, color: 'var(--text-dim)' }} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); deleteNode(n.id); }}>
+                    <X size={12} />
+                  </button>
+                </div>
               );
             })}
-          </svg>
-
-          {nodes.map((n) => {
-            const isFrom = connectFrom === n.id;
-            const match = sq ? n.label.toLowerCase().includes(sq) : true;
-            const border = isFrom ? '#ffffff' : n.color || CAT_COLORS[n.category];
-            return (
-              <div
-                key={n.id}
-                onPointerDown={(e) => handleNodePointerDown(e, n)}
-                onDoubleClick={() => n.sheetId && onOpenSheet(n.sheetId)}
-                style={{
-                  position: 'absolute',
-                  left: n.x,
-                  top: n.y,
-                  transform: 'translate(-50%, -50%)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  padding: '6px 12px 6px 6px',
-                  borderRadius: 999,
-                  background: 'var(--bg-panel)',
-                  border: `2px solid ${border}`,
-                  boxShadow: isFrom || (sq && match) ? '0 0 0 4px rgba(245,180,75,0.45)' : 'var(--shadow)',
-                  opacity: sq && !match ? 0.3 : 1,
-                  cursor: tool === 'select' ? 'grab' : 'crosshair',
-                  userSelect: 'none',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                <div style={{ width: 34, height: 34, borderRadius: '50%', overflow: 'hidden', background: 'var(--bg-elev)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: border, flexShrink: 0 }}>
-                  {n.image ? <img src={n.image} alt={n.label} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : n.label.slice(0, 2).toUpperCase()}
-                </div>
-                <div>
-                  <div style={{ fontWeight: 600, fontSize: 12.5 }}>{n.label}</div>
-                  <div style={{ fontSize: 9.5, color: border, textTransform: 'uppercase', fontWeight: 700 }}>{t(lang, `cat_badge_${n.category}` as const)}</div>
-                </div>
-                <button className="btn btn-ghost btn-icon" style={{ padding: 2, marginLeft: 2, color: 'var(--text-dim)' }} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); deleteNode(n.id); }}>
-                  <X size={12} />
-                </button>
-              </div>
-            );
-          })}
+          </div>
         </div>
 
+        {/* Edge Editor Card (Sibling outside .graph-stage — clicks never close it!) */}
         {selectedEdge && (
-          <div className="card" onClick={(e) => e.stopPropagation()} style={{ position: 'absolute', bottom: 16, left: 16, width: 310, boxShadow: 'var(--shadow)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div
+            className="card"
+            style={{
+              position: 'absolute',
+              bottom: 18,
+              left: 18,
+              width: 318,
+              boxShadow: 'var(--shadow)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 9,
+              zIndex: 20,
+            }}
+          >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <strong style={{ fontSize: 13 }}>{t(lang, 'graph_edgeLabel')}</strong>
-              <button className="btn btn-sm btn-danger" onClick={() => { onChangeGraph({ nodes, edges: edges.filter((x) => x.id !== selectedEdge.id), drawings }); setSelectedEdgeId(null); }}><Trash2 size={12} /></button>
+              <div className="toolbar-group">
+                <button className="btn btn-sm btn-danger" onClick={() => { onChangeGraph({ nodes, edges: edges.filter((x) => x.id !== selectedEdge.id), drawings }); setSelectedEdgeId(null); }}>
+                  <Trash2 size={12} />
+                </button>
+                <button className="btn btn-sm btn-ghost" onClick={() => setSelectedEdgeId(null)}>
+                  <X size={14} />
+                </button>
+              </div>
             </div>
             <select
               className="select"
@@ -504,12 +551,47 @@ export function VisualGraphView({
               {REL_TYPES.map((rt) => (<option key={rt} value={rt}>{t(lang, `graph_rel_${rt}` as const)}</option>))}
             </select>
             <div style={{ display: 'flex', gap: 6 }}>
-              <input className="input" value={selectedEdge.label} onChange={(e) => onChangeGraph({ nodes, edges: edges.map((x) => (x.id === selectedEdge.id ? { ...x, label: e.target.value } : x)), drawings })} />
-              <input type="color" value={selectedEdge.color} onChange={(e) => onChangeGraph({ nodes, edges: edges.map((x) => (x.id === selectedEdge.id ? { ...x, color: e.target.value } : x)), drawings })} style={{ width: 34, height: 32, padding: 0, border: 'none', background: 'transparent' }} />
+              <input
+                className="input"
+                value={selectedEdge.label}
+                onChange={(e) => onChangeGraph({ nodes, edges: edges.map((x) => (x.id === selectedEdge.id ? { ...x, label: e.target.value } : x)), drawings })}
+              />
+              <input
+                type="color"
+                value={selectedEdge.color}
+                onChange={(e) => onChangeGraph({ nodes, edges: edges.map((x) => (x.id === selectedEdge.id ? { ...x, color: e.target.value } : x)), drawings })}
+                style={{ width: 34, height: 32, padding: 0, border: 'none', background: 'transparent' }}
+              />
             </div>
           </div>
         )}
       </div>
+
+      {/* In-app Text Note Modal (replaces window.prompt) */}
+      {pendingText && (
+        <div className="modal-backdrop" onClick={() => setPendingText(null)}>
+          <div className="modal-box" style={{ maxWidth: 400 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <strong>{t(lang, 'graph_drawText')}</strong>
+              <button className="btn btn-ghost btn-icon" onClick={() => setPendingText(null)}><X size={15} /></button>
+            </div>
+            <div className="modal-body">
+              <input
+                className="input"
+                autoFocus
+                placeholder={t(lang, 'sketch_textPrompt')}
+                value={pendingText.value}
+                onChange={(e) => setPendingText({ ...pendingText, value: e.target.value })}
+                onKeyDown={(e) => e.key === 'Enter' && commitTextNote()}
+              />
+            </div>
+            <div className="modal-footer">
+              <button className="btn" onClick={() => setPendingText(null)}>{t(lang, 'action_cancel')}</button>
+              <button className="btn btn-primary" onClick={commitTextNote}>{t(lang, 'action_add')}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

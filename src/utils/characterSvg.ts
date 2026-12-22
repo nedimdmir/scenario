@@ -83,30 +83,31 @@ export function renderCharacterSvg(d: CharacterDesign): string {
     hairFront = `<path d="M${160 - faceRx - 3} 128 Q160 66 ${160 + faceRx + 3} 128 Q182 96 154 96 Q128 96 ${160 - faceRx - 3} 128 Z" fill="${d.hairColor}"/>`;
   }
 
-  // Outfit path
-  let outfitSvg = `<path d="M${160 - shoulderW} 320 C${160 - shoulderW} 214 ${160 + shoulderW} 214 ${160 + shoulderW} 320 Z" fill="${d.outfitPrimary}"/>`;
+  // Outfit path (extended cleanly for 4:5 Instagram vertical portrait)
+  let outfitSvg = `<path d="M${160 - shoulderW - 14} 400 L${160 - shoulderW} 274 C${160 - shoulderW} 214 ${160 + shoulderW} 214 ${160 + shoulderW} 274 L${160 + shoulderW + 14} 400 Z" fill="${d.outfitPrimary}"/>`;
   if (d.outfit === 'jacket') {
-    outfitSvg += `<path d="M142 222 L160 280 L178 222 Z" fill="#111827"/>
-    <path d="M126 226 L152 292" stroke="${d.outfitSecondary}" stroke-width="5" stroke-linecap="round"/>
-    <path d="M194 226 L168 292" stroke="${d.outfitSecondary}" stroke-width="5" stroke-linecap="round"/>`;
+    outfitSvg += `<path d="M142 222 L160 326 L178 222 Z" fill="#111827"/>
+    <path d="M126 226 L152 340" stroke="${d.outfitSecondary}" stroke-width="5" stroke-linecap="round"/>
+    <path d="M194 226 L168 340" stroke="${d.outfitSecondary}" stroke-width="5" stroke-linecap="round"/>`;
   } else if (d.outfit === 'coat') {
-    outfitSvg += `<path d="M128 214 L144 320 L176 320 L192 214 Z" fill="#0f172a"/>
-    <path d="M126 218 L152 260 L144 274 L118 226 Z" fill="${d.outfitSecondary}"/>
-    <path d="M194 218 L168 260 L176 274 L202 226 Z" fill="${d.outfitSecondary}"/>`;
+    outfitSvg += `<path d="M128 214 L142 400 L178 400 L192 214 Z" fill="#0f172a"/>
+    <path d="M126 218 L152 272 L144 290 L118 228 Z" fill="${d.outfitSecondary}"/>
+    <path d="M194 218 L168 272 L176 290 L202 228 Z" fill="${d.outfitSecondary}"/>`;
   } else if (d.outfit === 'armor') {
-    outfitSvg += `<path d="M108 232 L160 250 L212 232 L202 295 L160 312 L118 295 Z" fill="${d.outfitPrimary}" stroke="${d.outfitSecondary}" stroke-width="4"/>
-    <line x1="160" y1="250" x2="160" y2="310" stroke="${d.outfitSecondary}" stroke-width="3"/>`;
+    outfitSvg += `<path d="M104 232 L160 250 L216 232 L204 360 L160 384 L116 360 Z" fill="${d.outfitPrimary}" stroke="${d.outfitSecondary}" stroke-width="4"/>
+    <line x1="160" y1="250" x2="160" y2="380" stroke="${d.outfitSecondary}" stroke-width="3"/>`;
   } else if (d.outfit === 'suit') {
-    outfitSvg += `<path d="M142 218 L160 290 L178 218 Z" fill="#f8fafc"/>
-    <path d="M156 232 L164 232 L168 295 L160 308 L152 295 Z" fill="${d.outfitSecondary}"/>`;
+    outfitSvg += `<path d="M142 218 L160 340 L178 218 Z" fill="#f8fafc"/>
+    <path d="M156 232 L164 232 L169 348 L160 364 L151 348 Z" fill="${d.outfitSecondary}"/>`;
   } else if (d.outfit === 'robe') {
-    outfitSvg += `<path d="M116 216 L160 286 L204 216" fill="none" stroke="${d.outfitSecondary}" stroke-width="8"/>`;
+    outfitSvg += `<path d="M116 216 L160 330 L204 216" fill="none" stroke="${d.outfitSecondary}" stroke-width="8"/>`;
   } else if (d.outfit === 'hoodie') {
     outfitSvg += `<path d="M120 220 Q160 248 200 220" fill="none" stroke="${d.outfitSecondary}" stroke-width="10" stroke-linecap="round"/>
-    <line x1="148" y1="234" x2="148" y2="278" stroke="#f8fafc" stroke-width="3" stroke-linecap="round"/>
-    <line x1="172" y1="234" x2="172" y2="278" stroke="#f8fafc" stroke-width="3" stroke-linecap="round"/>`;
+    <line x1="148" y1="234" x2="148" y2="312" stroke="#f8fafc" stroke-width="3" stroke-linecap="round"/>
+    <line x1="172" y1="234" x2="172" y2="312" stroke="#f8fafc" stroke-width="3" stroke-linecap="round"/>`;
   } else if (d.outfit === 'tunic') {
-    outfitSvg += `<path d="M122 232 Q160 252 198 232" fill="none" stroke="${d.outfitSecondary}" stroke-width="4"/>`;
+    outfitSvg += `<path d="M122 232 Q160 252 198 232" fill="none" stroke="${d.outfitSecondary}" stroke-width="4"/>
+    <rect x="82" y="346" width="156" height="14" rx="4" fill="${d.outfitSecondary}" opacity="0.85"/>`;
   }
 
   // Accessories
@@ -125,7 +126,7 @@ export function renderCharacterSvg(d: CharacterDesign): string {
   } else if (d.accessory === 'crown') {
     accSvg = `<path d="M128 96 L136 68 L150 86 L160 62 L170 86 L184 68 L192 96 Z" fill="#f5b44b" stroke="#92400e" stroke-width="2"/>`;
   } else if (d.accessory === 'cloak') {
-    accSvg = `<path d="M${160 - shoulderW - 6} 320 L${160 - shoulderW + 10} 214 Q160 198 ${160 + shoulderW - 10} 214 L${160 + shoulderW + 6} 320 Z" fill="#1e1b4b" opacity="0.55"/>`;
+    accSvg = `<path d="M${160 - shoulderW - 18} 400 L${160 - shoulderW + 10} 214 Q160 198 ${160 + shoulderW - 10} 214 L${160 + shoulderW + 18} 400 Z" fill="#1e1b4b" opacity="0.58"/>`;
   }
 
   // Eyes
@@ -175,15 +176,15 @@ export function renderCharacterSvg(d: CharacterDesign): string {
       ? `<path d="M120 120 Q160 88 200 120 Q196 172 160 194 Q124 172 120 120 Z" fill="${d.skinColor}"/>`
       : `<ellipse cx="160" cy="144" rx="${faceRx}" ry="${faceRy}" fill="${d.skinColor}"/>`;
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320">
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 400">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="${bg1}"/>
       <stop offset="100%" stop-color="${bg2}"/>
     </linearGradient>
   </defs>
-  <rect width="320" height="320" fill="url(#bg)"/>
-  <circle cx="160" cy="138" r="112" fill="rgba(255,255,255,0.05)"/>
+  <rect width="320" height="400" fill="url(#bg)"/>
+  <circle cx="160" cy="146" r="118" fill="rgba(255,255,255,0.05)"/>
   ${hairBack}
   <rect x="145" y="182" width="30" height="44" rx="10" fill="${d.skinColor}"/>
   <path d="M145 182 Q160 202 175 182 Z" fill="rgba(0,0,0,0.14)"/>

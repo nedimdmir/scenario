@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   BookOpen,
+  ChevronDown,
   Clapperboard,
   FileDown,
   Film,
@@ -73,6 +74,7 @@ export function BibleSheetsView({
   const [inspectorTab, setInspectorTab] = useState<'details' | 'links' | 'usages'>('details');
   const [inspectorWidth, setInspectorWidth] = useState(390);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
 
   const resizeRef = useRef<{ startX: number; startW: number } | null>(null);
 
@@ -210,7 +212,7 @@ export function BibleSheetsView({
         </div>
         <div className="toolbar-group">
           {!isCharMode && (
-            <button className="btn btn-sm" onClick={onExportBibleDocx}>
+            <button className="btn btn-sm btn-ghost" onClick={onExportBibleDocx}>
               <FileDown size={13} /> .docx
             </button>
           )}
@@ -219,11 +221,21 @@ export function BibleSheetsView({
               <Plus size={13} /> {t(lang, 'wiz_addChar')}
             </button>
           ) : (
-            CATS.map((c) => (
-              <button key={c} className="btn btn-sm" style={{ borderColor: `${CAT_COLORS[c]}55` }} onClick={() => addSheet(c)}>
-                <Plus size={12} color={CAT_COLORS[c]} /> {t(lang, `cat_badge_${c}` as const)}
+            <div className="dropdown">
+              <button className="btn btn-sm btn-primary" onClick={() => setAddMenuOpen((v) => !v)}>
+                <Plus size={13} /> {t(lang, 'action_add')} <ChevronDown size={12} />
               </button>
-            ))
+              {addMenuOpen && (
+                <div className="dropdown-menu">
+                  {CATS.map((c) => (
+                    <button key={c} className="dropdown-item" onClick={() => { setAddMenuOpen(false); addSheet(c); }}>
+                      <span style={{ color: CAT_COLORS[c], display: 'flex' }}><CatIcon cat={c} size={14} /></span>
+                      {t(lang, `cat_badge_${c}` as const)}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
         </div>
       </div>
@@ -261,11 +273,15 @@ export function BibleSheetsView({
                     onClick={() => onSelectSheet(s.id)}
                   >
                     <div
-                      className="bible-card-media"
+                      className={`bible-card-media ${s.category === 'character' ? 'portrait' : ''}`}
                       style={{ background: `linear-gradient(135deg, ${accent}22, var(--bg-elev))` }}
                     >
                       {s.image ? (
-                        <img src={s.image} alt={s.name} />
+                        <img
+                          src={s.image}
+                          alt={s.name}
+                          style={s.category === 'character' ? { objectPosition: 'center top' } : undefined}
+                        />
                       ) : (
                         <div style={{ color: accent, opacity: 0.78 }}>
                           <CatIcon cat={s.category} size={34} />
@@ -327,13 +343,13 @@ export function BibleSheetsView({
               <div className="bible-inspector-head">
                 <div style={{ position: 'relative', flexShrink: 0 }}>
                   <div
-                    className="bible-avatar"
+                    className={`bible-avatar ${active.category === 'character' ? 'portrait' : ''}`}
                     style={{ borderColor: active.color || CAT_COLORS[active.category] }}
                     onClick={uploadCover}
                     title={t(lang, 'action_upload')}
                   >
                     {active.image ? (
-                      <img src={active.image} alt={active.name} />
+                      <img src={active.image} alt={active.name} style={active.category === 'character' ? { objectPosition: 'center top' } : undefined} />
                     ) : (
                       <CatIcon cat={active.category} size={28} />
                     )}

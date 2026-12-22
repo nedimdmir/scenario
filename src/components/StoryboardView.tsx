@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  ChevronDown,
   Copy,
   FileDown,
   LayoutGrid,
@@ -68,6 +69,9 @@ export function StoryboardView({
   const [animaticIdx, setAnimaticIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [highlightShotId, setHighlightShotId] = useState<string | null>(null);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [addSectionOpen, setAddSectionOpen] = useState(false);
+  const [newSectionName, setNewSectionName] = useState('');
 
   useEffect(() => {
     if (jumpShotId) {
@@ -126,11 +130,17 @@ export function StoryboardView({
   const totalSec = visiblePanels.reduce((sum, p) => sum + (Number(p.durationSec) || 0), 0);
 
   const addSection = () => {
-    const name = window.prompt(t(lang, 'board_sectionName'), `${lang === 'tr' ? 'Bölüm' : 'Section'} ${sections.length + 1}`);
-    if (!name || !name.trim()) return;
-    const clean = name.trim();
-    if (!extraSections.includes(clean)) setExtraSections((prev) => [...prev, clean]);
-    setActiveSection(clean);
+    setNewSectionName(`${lang === 'tr' ? 'Bölüm' : 'Section'} ${sections.length + 1}`);
+    setAddSectionOpen(true);
+  };
+
+  const commitAddSection = () => {
+    const clean = newSectionName.trim();
+    if (clean) {
+      if (!extraSections.includes(clean)) setExtraSections((prev) => [...prev, clean]);
+      setActiveSection(clean);
+    }
+    setAddSectionOpen(false);
   };
 
   const syncSectionsFromChapters = () => {
@@ -250,23 +260,11 @@ export function StoryboardView({
           </div>
         </div>
         <div className="toolbar-group">
-          <select className="select select-compact" value={project.storyboardAspect} onChange={(e) => onChangeAspect(e.target.value as AspectRatio)}>
-            <option value="16:9">16:9</option>
-            <option value="2.39:1">2.39:1</option>
-            <option value="4:3">4:3</option>
-            <option value="9:16">9:16</option>
-          </select>
-          <button className={`btn btn-sm ${viewMode === 'cards' ? 'btn-primary' : ''}`} onClick={() => setViewMode('cards')}>
-            <LayoutGrid size={13} /> {t(lang, 'board_viewCards')}
+          <button className={`btn btn-sm ${viewMode === 'cards' ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setViewMode('cards')}>
+            <LayoutGrid size={13} />
           </button>
-          <button className={`btn btn-sm ${viewMode === 'table' ? 'btn-primary' : ''}`} onClick={() => setViewMode('table')}>
-            <List size={13} /> {t(lang, 'board_viewTable')}
-          </button>
-          <button className="btn btn-sm" onClick={onSyncFromScript}>
-            <RefreshCw size={13} /> {t(lang, 'script_syncBoard')}
-          </button>
-          <button className="btn btn-sm" onClick={syncSectionsFromChapters}>
-            <BookOpen size={13} /> {t(lang, 'board_fromChapters')}
+          <button className={`btn btn-sm ${viewMode === 'table' ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setViewMode('table')}>
+            <List size={13} />
           </button>
           <button
             className="btn btn-sm"
@@ -275,8 +273,30 @@ export function StoryboardView({
           >
             <Play size={13} /> {activeSection === '__ALL__' ? t(lang, 'board_playAnimatic') : t(lang, 'board_playSection')}
           </button>
-          <button className="btn btn-sm" onClick={onExportCsv}><FileDown size={13} /> CSV</button>
-          <button className="btn btn-sm" onClick={onExportPdf}><FileDown size={13} /> PDF</button>
+          <div className="dropdown">
+            <button className="btn btn-sm" onClick={() => setToolsOpen((v) => !v)}>
+              {t(lang, 'ui_tools')} <ChevronDown size={12} />
+            </button>
+            {toolsOpen && (
+              <div className="dropdown-menu">
+                <div style={{ padding: '4px 10px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{t(lang, 'board_aspect')}</span>
+                  <select className="select select-compact" value={project.storyboardAspect} onChange={(e) => onChangeAspect(e.target.value as AspectRatio)}>
+                    <option value="16:9">16:9</option>
+                    <option value="2.39:1">2.39:1</option>
+                    <option value="4:3">4:3</option>
+                    <option value="9:16">9:16</option>
+                  </select>
+                </div>
+                <div className="dropdown-sep" />
+                <button className="dropdown-item" onClick={() => { setToolsOpen(false); onSyncFromScript(); }}><RefreshCw size={13} /> {t(lang, 'script_syncBoard')}</button>
+                <button className="dropdown-item" onClick={() => { setToolsOpen(false); syncSectionsFromChapters(); }}><BookOpen size={13} /> {t(lang, 'board_fromChapters')}</button>
+                <div className="dropdown-sep" />
+                <button className="dropdown-item" onClick={() => { setToolsOpen(false); onExportCsv(); }}><FileDown size={13} /> CSV</button>
+                <button className="dropdown-item" onClick={() => { setToolsOpen(false); onExportPdf(); }}><FileDown size={13} /> PDF</button>
+              </div>
+            )}
+          </div>
           <button className="btn btn-sm btn-primary" onClick={addPanel}><Plus size={13} /> {t(lang, 'board_addShot')}</button>
         </div>
       </div>
@@ -450,6 +470,31 @@ export function StoryboardView({
               <button className="btn" onClick={() => setAnimaticIdx((i) => Math.max(0, i - 1))}><SkipBack size={15} /> {t(lang, 'animatic_prev')}</button>
               <button className="btn btn-primary" onClick={() => setPlaying((v) => !v)}>{playing ? <Pause size={15} /> : <Play size={15} />} {playing ? t(lang, 'animatic_pause') : t(lang, 'animatic_play')}</button>
               <button className="btn" onClick={() => setAnimaticIdx((i) => Math.min(visiblePanels.length - 1, i + 1))}>{t(lang, 'animatic_next')} <SkipForward size={15} /></button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {addSectionOpen && (
+        <div className="modal-backdrop" onClick={() => setAddSectionOpen(false)}>
+          <div className="modal-box" style={{ maxWidth: 400 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <strong>{t(lang, 'board_addSection')}</strong>
+              <button className="btn btn-ghost btn-icon" onClick={() => setAddSectionOpen(false)}><X size={15} /></button>
+            </div>
+            <div className="modal-body">
+              <input
+                className="input"
+                autoFocus
+                placeholder={t(lang, 'board_sectionName')}
+                value={newSectionName}
+                onChange={(e) => setNewSectionName(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && commitAddSection()}
+              />
+            </div>
+            <div className="modal-footer">
+              <button className="btn" onClick={() => setAddSectionOpen(false)}>{t(lang, 'action_cancel')}</button>
+              <button className="btn btn-primary" onClick={commitAddSection}>{t(lang, 'action_add')}</button>
             </div>
           </div>
         </div>

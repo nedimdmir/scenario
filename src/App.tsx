@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -16,9 +16,12 @@ import {
   Network,
   Palette,
   PanelRight,
+  Redo2,
   Save,
   Search,
   Sun,
+  Timer,
+  Undo2,
   Users,
 } from 'lucide-react';
 import type { EntityUsage, Language, NavSection, Project, ProjectSnapshot, ProjectSummary } from './types/project';
@@ -98,6 +101,12 @@ export default function App() {
   const [showLangWelcome, setShowLangWelcome] = useState(() => !hasChosenLanguage());
   const [jumpTarget, setJumpTarget] = useState<{ section: NavSection; targetId: string } | null>(null);
   const [confirmAction, setConfirmAction] = useState<{ title: string; message: string; onConfirm: () => void } | null>(null);
+  const [undoStack, setUndoStack] = useState<Project[]>([]);
+  const [redoStack, setRedoStack] = useState<Project[]>([]);
+  const lastHistTimeRef = useRef(0);
+  const [timerOpen, setTimerOpen] = useState(false);
+  const [timerSec, setTimerSec] = useState(25 * 60);
+  const [timerRunning, setTimerRunning] = useState(false);
 
   const lang: Language = project?.language || uiLang;
 
@@ -232,12 +241,52 @@ export default function App() {
     await refreshHub();
   };
 
+  useEffect(() => {
+    if (!timerRunning) return;
+    const id = window.setInterval(() => {
+      setTimerSec((prev) => {
+        if (prev <= 1) {
+          setTimerRunning(false);
+          notify(t(lang, 'timer_done'));
+          return 25 * 60;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [timerRunning, lang, notify]);
+
+  const formatTimer = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+
   const updateProject = (patch: Partial<Project>) => {
-    setProject((prev) =>
-      prev
-        ? { ...prev, ...patch, updatedAt: new Date().toISOString() }
-        : prev
-    );
+    setProject((prev) => {
+      if (!prev) return prev;
+      const now = Date.now();
+      if (now - lastHistTimeRef.current > 900) {
+        setUndoStack((st) => [...st.slice(-24), prev]);
+        setRedoStack([]);
+        lastHistTimeRef.current = now;
+      }
+      return { ...prev, ...patch, updatedAt: new Date().toISOString() };
+    });
+    setDirty(true);
+  };
+
+  const handleUndo = () => {
+    if (undoStack.length === 0 || !project) return;
+    const prev = undoStack[undoStack.length - 1];
+    setUndoStack((st) => st.slice(0, -1));
+    setRedoStack((st) => [...st.slice(-24), project]);
+    setProject(prev);
+    setDirty(true);
+  };
+
+  const handleRedo = () => {
+    if (redoStack.length === 0 || !project) return;
+    const next = redoStack[redoStack.length - 1];
+    setRedoStack((st) => st.slice(0, -1));
+    setUndoStack((st) => [...st.slice(-24), project]);
+    setProject(next);
     setDirty(true);
   };
 
@@ -304,7 +353,10 @@ export default function App() {
       if (res.canceled) return { canceled: true, needsPassword: false, filePath: null };
       if (res.needsPassword) return { canceled: false, needsPassword: true, filePath: res.filePath };
       await refreshHub();
-      notify(t(uiLang, 'action_saved'));
+      notify(t(uiLang, 'hub_importDone'));
+      if (res.summary) {
+        await openProjectFromHub(res.summary, password);
+      }
       return { canceled: false, needsPassword: false, filePath: res.filePath };
     } catch (err) {
       return { canceled: false, needsPassword: false, filePath: filePath || null, error: String(err) };
@@ -330,7 +382,8 @@ export default function App() {
           }}
           onDuplicateProject={handleDuplicate}
           onExportPackage={async (summary) => {
-            await vaultExportPackage(summary.id, `${slugifyFilename(summary.title)}.scnproj`);
+            const res = await vaultExportPackage(summary.id, `${slugifyFilename(summary.title)}.scnproj`);
+            if (!res.canceled) notify(t(uiLang, 'hub_transferDone'));
           }}
           onImportPackage={handleImportPkg}
         />
@@ -409,7 +462,8 @@ export default function App() {
     svgGraph: () => exportTextFile(exportGraphSvg(project), `${base}-relations.svg`, 'SVG', ['svg']),
     scnproj: async () => {
       await vaultSaveProject(project, activePw);
-      await vaultExportPackage(project.id, `${base}.scnproj`);
+      const res = await vaultExportPackage(project.id, `${base}.scnproj`);
+      if (!res.canceled) notify(t(lang, 'hub_transferDone'));
     },
   };
 
@@ -479,16 +533,31 @@ export default function App() {
     });
   };
 
-  const navItems: { id: NavSection; icon: React.ReactNode; label: string; count?: number; dim?: boolean }[] = [
-    { id: 'dashboard', icon: <LayoutDashboard size={17} />, label: t(lang, 'nav_dashboard') },
-    { id: 'screenplay', icon: <Clapperboard size={17} />, label: t(lang, 'nav_screenplay'), count: project.script.filter((b) => b.type === 'scene').length, dim: project.type === 'novel' },
-    { id: 'novel', icon: <BookOpen size={17} />, label: t(lang, 'nav_novel'), count: project.chapters.length, dim: project.type === 'screenplay' },
-    { id: 'storyboard', icon: <Film size={17} />, label: t(lang, 'nav_storyboard'), count: project.storyboard.length },
-    { id: 'sheets', icon: <Layers size={17} />, label: t(lang, 'nav_sheets'), count: project.sheets.length },
-    { id: 'characters', icon: <Users size={17} />, label: t(lang, 'nav_characters'), count: project.sheets.filter((s) => s.category === 'character').length },
-    { id: 'graph', icon: <Network size={17} />, label: t(lang, 'nav_graph'), count: project.graph.nodes.length },
-    { id: 'worldmap', icon: <Globe size={17} />, label: t(lang, 'nav_worldmap') },
-    { id: 'plot', icon: <Kanban size={17} />, label: t(lang, 'nav_plot'), count: project.beats.length },
+  const navGroups: { title: string; items: { id: NavSection; icon: React.ReactNode; label: string; count?: number; dim?: boolean }[] }[] = [
+    {
+      title: t(lang, 'ui_navWriting'),
+      items: [
+        { id: 'dashboard', icon: <LayoutDashboard size={16} />, label: t(lang, 'nav_dashboard') },
+        { id: 'screenplay', icon: <Clapperboard size={16} />, label: t(lang, 'nav_screenplay'), count: project.script.filter((b) => b.type === 'scene').length, dim: project.type === 'novel' },
+        { id: 'novel', icon: <BookOpen size={16} />, label: t(lang, 'nav_novel'), count: project.chapters.length, dim: project.type === 'screenplay' },
+      ],
+    },
+    {
+      title: t(lang, 'ui_navWorld'),
+      items: [
+        { id: 'characters', icon: <Users size={16} />, label: t(lang, 'nav_characters'), count: project.sheets.filter((s) => s.category === 'character').length },
+        { id: 'sheets', icon: <Layers size={16} />, label: t(lang, 'nav_sheets'), count: project.sheets.length },
+        { id: 'graph', icon: <Network size={16} />, label: t(lang, 'nav_graph'), count: project.graph.nodes.length },
+        { id: 'worldmap', icon: <Globe size={16} />, label: t(lang, 'nav_worldmap') },
+      ],
+    },
+    {
+      title: t(lang, 'ui_navPlan'),
+      items: [
+        { id: 'storyboard', icon: <Film size={16} />, label: t(lang, 'nav_storyboard'), count: project.storyboard.length },
+        { id: 'plot', icon: <Kanban size={16} />, label: t(lang, 'nav_plot'), count: project.beats.length },
+      ],
+    },
   ];
 
   return (
@@ -515,8 +584,27 @@ export default function App() {
         </div>
 
         <div className="topbar-right">
-          <button className="btn btn-sm" onClick={() => setPaletteOpen(true)} title="Ctrl+K">
-            <Search size={13} /> {t(lang, 'cmd_button')} <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>⌘K</span>
+          <button className="btn btn-sm btn-icon btn-ghost" disabled={undoStack.length === 0} onClick={handleUndo} title={t(lang, 'ui_undo')}>
+            <Undo2 size={14} />
+          </button>
+          <button className="btn btn-sm btn-icon btn-ghost" disabled={redoStack.length === 0} onClick={handleRedo} title={t(lang, 'ui_redo')}>
+            <Redo2 size={14} />
+          </button>
+          {timerOpen ? (
+            <div className="badge" style={{ gap: 6, padding: '4px 9px', color: timerRunning ? 'var(--accent)' : 'var(--text)' }}>
+              <button style={{ border: 'none', background: 'transparent', padding: 0, color: 'inherit', fontWeight: 700, fontFamily: 'monospace' }} onClick={() => setTimerRunning((r) => !r)}>
+                {formatTimer(timerSec)}
+              </button>
+              <button style={{ border: 'none', background: 'transparent', padding: 0, color: 'var(--text-dim)', fontSize: 10 }} onClick={() => { setTimerRunning(false); setTimerSec(25 * 60); }}>↺</button>
+              <button style={{ border: 'none', background: 'transparent', padding: 0, color: 'var(--text-dim)', fontSize: 11 }} onClick={() => setTimerOpen(false)}>×</button>
+            </div>
+          ) : (
+            <button className="btn btn-sm btn-icon btn-ghost" onClick={() => setTimerOpen(true)} title={t(lang, 'timer_focus')}>
+              <Timer size={14} />
+            </button>
+          )}
+          <button className="btn btn-sm btn-ghost" onClick={() => setPaletteOpen(true)} title="Ctrl+K">
+            <Search size={13} /> <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>⌘K</span>
           </button>
           <button className="btn btn-sm btn-primary" onClick={() => handleSave()}>
             <Save size={14} /> {t(lang, 'action_save')}
@@ -585,19 +673,24 @@ export default function App() {
 
       <div className="workspace">
         <nav className="sidebar">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              className={`nav-item ${section === item.id ? 'active' : ''}`}
-              style={item.dim ? { opacity: 0.62 } : undefined}
-              onClick={() => setSection(item.id)}
-            >
-              {item.icon}
-              <span>{item.label}</span>
-              {typeof item.count === 'number' && item.count > 0 && (
-                <span className="nav-count">{item.count}</span>
-              )}
-            </button>
+          {navGroups.map((grp) => (
+            <div key={grp.title} style={{ display: 'flex', flexDirection: 'column', gap: 2, marginBottom: 10 }}>
+              <div className="sidebar-section-label">{grp.title}</div>
+              {grp.items.map((item) => (
+                <button
+                  key={item.id}
+                  className={`nav-item ${section === item.id || (item.id === 'characters' && section === 'characterDesigner') ? 'active' : ''}`}
+                  style={item.dim ? { opacity: 0.6 } : undefined}
+                  onClick={() => setSection(item.id)}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                  {typeof item.count === 'number' && item.count > 0 && (
+                    <span className="nav-count">{item.count}</span>
+                  )}
+                </button>
+              ))}
+            </div>
           ))}
         </nav>
 
@@ -611,6 +704,7 @@ export default function App() {
               onNavigate={setSection}
               onOpenSheet={openSheet}
               onSetPassword={handleSetPassword}
+              onExportPackage={exportActions.scnproj}
               onCreateSnapshot={handleCreateSnapshot}
               onRestoreSnapshot={handleRestoreSnapshot}
               onDeleteSnapshot={handleDeleteSnapshot}

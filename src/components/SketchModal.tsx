@@ -31,7 +31,7 @@ interface Props {
   lang: Language;
   initialImage?: string;
   prevImage?: string;
-  aspectRatio: '16:9' | '2.39:1' | '4:3' | '9:16';
+  aspectRatio: '16:9' | '2.39:1' | '4:3' | '4:5' | '9:16';
   title: string;
   showAnatomyOption?: boolean;
   onSave: (dataUrl: string) => void;
@@ -48,6 +48,7 @@ const PAPER_COLORS: Record<PaperTone, string> = {
 function getDims(aspect: Props['aspectRatio']): [number, number] {
   if (aspect === '2.39:1') return [960, 402];
   if (aspect === '4:3') return [800, 600];
+  if (aspect === '4:5') return [640, 800];
   if (aspect === '9:16') return [450, 800];
   return [960, 540];
 }
@@ -76,6 +77,7 @@ export function SketchModal({
   const [showThirds, setShowThirds] = useState(true);
   const [showOnion, setShowOnion] = useState(false);
   const [showAnatomy, setShowAnatomy] = useState(showAnatomyOption);
+  const [pendingText, setPendingText] = useState<{ x: number; y: number; value: string } | null>(null);
 
   const [history, setHistory] = useState<{ layer: 'bg' | 'ink'; data: ImageData }[]>([]);
   const [historyIdx, setHistoryIdx] = useState(-1);
@@ -161,15 +163,7 @@ export function SketchModal({
     const pt = getCoords(e);
 
     if (tool === 'text') {
-      const label = window.prompt(t(lang, 'sketch_textPrompt'));
-      if (label) {
-        ctx.save();
-        ctx.fillStyle = color;
-        ctx.font = `bold ${Math.max(18, size * 4)}px sans-serif`;
-        ctx.fillText(label, pt.x, pt.y);
-        ctx.restore();
-        pushHistory(activeLayer);
-      }
+      setPendingText({ x: pt.x, y: pt.y, value: '' });
       return;
     }
 
@@ -515,6 +509,62 @@ export function SketchModal({
           <button className="btn btn-primary" onClick={saveMerged}>{t(lang, 'sketch_savePanel')}</button>
         </div>
       </div>
+
+      {pendingText && (
+        <div className="modal-backdrop" style={{ zIndex: 250 }} onClick={() => setPendingText(null)}>
+          <div className="modal-box" style={{ maxWidth: 380 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <strong>{t(lang, 'sketch_text')}</strong>
+              <button className="btn btn-ghost btn-icon" onClick={() => setPendingText(null)}><X size={15} /></button>
+            </div>
+            <div className="modal-body">
+              <input
+                className="input"
+                autoFocus
+                placeholder={t(lang, 'sketch_textPrompt')}
+                value={pendingText.value}
+                onChange={(e) => setPendingText({ ...pendingText, value: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && pendingText.value.trim()) {
+                    const ctx = activeCanvas()?.getContext('2d');
+                    if (ctx) {
+                      ctx.save();
+                      ctx.fillStyle = color;
+                      ctx.font = `bold ${Math.max(18, size * 4)}px sans-serif`;
+                      ctx.fillText(pendingText.value.trim(), pendingText.x, pendingText.y);
+                      ctx.restore();
+                      pushHistory(activeLayer);
+                    }
+                    setPendingText(null);
+                  }
+                }}
+              />
+            </div>
+            <div className="modal-footer">
+              <button className="btn" onClick={() => setPendingText(null)}>{t(lang, 'action_cancel')}</button>
+              <button
+                className="btn btn-primary"
+                onClick={() => {
+                  if (pendingText.value.trim()) {
+                    const ctx = activeCanvas()?.getContext('2d');
+                    if (ctx) {
+                      ctx.save();
+                      ctx.fillStyle = color;
+                      ctx.font = `bold ${Math.max(18, size * 4)}px sans-serif`;
+                      ctx.fillText(pendingText.value.trim(), pendingText.x, pendingText.y);
+                      ctx.restore();
+                      pushHistory(activeLayer);
+                    }
+                  }
+                  setPendingText(null);
+                }}
+              >
+                {t(lang, 'action_add')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
