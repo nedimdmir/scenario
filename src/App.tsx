@@ -20,10 +20,11 @@ import {
   Search,
   Sun,
 } from 'lucide-react';
-import type { Language, NavSection, Project, ProjectSnapshot, ProjectSummary } from './types/project';
+import type { EntityUsage, Language, NavSection, Project, ProjectSnapshot, ProjectSummary } from './types/project';
 import { LANGUAGE_OPTIONS, t } from './i18n';
 import { createSampleProject } from './data/sampleProject';
 import {
+  convertBookToScreenplay,
   exportFDX,
   exportFountain,
   exportGraphSvg,
@@ -43,9 +44,11 @@ import {
   exportBinaryFile,
   exportPdfDocument,
   exportTextFile,
+  hasChosenLanguage,
   importTextFile,
   loadTheme,
   loadUiLanguage,
+  markLanguageChosen,
   saveTheme,
   saveUiLanguage,
   slugifyFilename,
@@ -72,6 +75,7 @@ import { WorldMapBoardView } from './components/WorldMapBoardView';
 import { PlotBoardView } from './components/PlotBoardView';
 import { QuickReferenceDrawer } from './components/QuickReferenceDrawer';
 import { CommandPalette } from './components/CommandPalette';
+import { LanguageWelcomeModal } from './components/LanguageWelcomeModal';
 
 export default function App() {
   const [view, setView] = useState<'hub' | 'workspace'>('hub');
@@ -90,6 +94,8 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [showLangWelcome, setShowLangWelcome] = useState(() => !hasChosenLanguage());
+  const [jumpTarget, setJumpTarget] = useState<{ section: NavSection; targetId: string } | null>(null);
 
   const lang: Language = project?.language || uiLang;
 
@@ -328,6 +334,16 @@ export default function App() {
             onCreate={createProjectFromWizard}
           />
         )}
+        {showLangWelcome && (
+          <LanguageWelcomeModal
+            lang={uiLang}
+            onSelectLang={(nl) => setUiLang(nl)}
+            onContinue={() => {
+              markLanguageChosen();
+              setShowLangWelcome(false);
+            }}
+          />
+        )}
         {toast && <div className="toast">{toast}</div>}
       </>
     );
@@ -410,6 +426,19 @@ export default function App() {
   const designCharacter = (sheetId: string) => {
     setSelectedSheetId(sheetId);
     setSection('characterDesigner');
+  };
+
+  const handleJumpToUsage = (usage: EntityUsage) => {
+    setJumpTarget({ section: usage.source, targetId: usage.targetId });
+    setSection(usage.source);
+  };
+
+  const handleConvertBookToScreenplay = () => {
+    if (!window.confirm(t(lang, 'convert_confirmReplace'))) return;
+    const blocks = convertBookToScreenplay(project);
+    updateProject({ script: blocks });
+    setSection('screenplay');
+    notify(`${t(lang, 'convert_done')} (${blocks.length})`);
   };
 
   const navItems: { id: NavSection; icon: React.ReactNode; label: string; count?: number; dim?: boolean }[] = [
@@ -542,6 +571,7 @@ export default function App() {
               isLocked={activeLocked}
               onChangeMeta={updateProject}
               onNavigate={setSection}
+              onOpenSheet={openSheet}
               onSetPassword={handleSetPassword}
               onCreateSnapshot={handleCreateSnapshot}
               onRestoreSnapshot={handleRestoreSnapshot}
@@ -552,8 +582,13 @@ export default function App() {
             <ScreenplayView
               project={project}
               lang={lang}
+              jumpBlockId={jumpTarget?.section === 'screenplay' ? jumpTarget.targetId : null}
+              onClearJump={() => setJumpTarget(null)}
               onChangeScript={(script) => updateProject({ script })}
+              onChangeMeta={updateProject}
+              onNavigate={setSection}
               onSyncStoryboard={syncScenesToStoryboard}
+              onConvertFromBook={handleConvertBookToScreenplay}
               onImportFountain={handleImportFountain}
               onExportFountain={exportActions.fountain}
               onExportFdx={exportActions.fdx}
@@ -565,7 +600,12 @@ export default function App() {
             <NovelView
               project={project}
               lang={lang}
+              jumpChapterId={jumpTarget?.section === 'novel' ? jumpTarget.targetId : null}
+              onClearJump={() => setJumpTarget(null)}
               onChangeChapters={(chapters) => updateProject({ chapters })}
+              onChangeNovelStyle={(novelStyle) => updateProject({ novelStyle })}
+              onOpenSheet={openSheet}
+              onConvertToScreenplay={handleConvertBookToScreenplay}
               onExportMarkdown={exportActions.md}
               onExportDocx={exportActions.docxNovel}
               onExportPdf={exportActions.pdfNovel}
@@ -575,6 +615,8 @@ export default function App() {
             <StoryboardView
               project={project}
               lang={lang}
+              jumpShotId={jumpTarget?.section === 'storyboard' ? jumpTarget.targetId : null}
+              onClearJump={() => setJumpTarget(null)}
               onChangeStoryboard={(storyboard) => updateProject({ storyboard })}
               onChangeAspect={(storyboardAspect) => updateProject({ storyboardAspect })}
               onSyncFromScript={syncScenesToStoryboard}
@@ -591,6 +633,7 @@ export default function App() {
               onChangeSheets={(sheets) => updateProject({ sheets })}
               onDesignCharacter={designCharacter}
               onExportBibleDocx={exportActions.docxBible}
+              onJumpToUsage={handleJumpToUsage}
             />
           )}
           {section === 'characterDesigner' && (
@@ -633,10 +676,11 @@ export default function App() {
 
         {refOpen && (
           <QuickReferenceDrawer
-            sheets={project.sheets}
+            project={project}
             lang={lang}
             onClose={() => setRefOpen(false)}
             onOpenSheet={openSheet}
+            onJumpToUsage={handleJumpToUsage}
           />
         )}
       </div>

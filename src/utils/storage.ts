@@ -3,6 +3,7 @@ import type { Project, ProjectSummary } from '../types/project';
 
 const WEB_VAULT_KEY = 'scenario_studio_web_vault_v2';
 const WEB_LANG_KEY = 'scenario_studio_lang_v2';
+const LANG_CHOSEN_KEY = 'scenario_studio_lang_chosen_v2';
 const THEME_KEY = 'scenario_studio_theme_v2';
 
 export function isTauri(): boolean {
@@ -38,6 +39,22 @@ export function loadUiLanguage(): string {
     return localStorage.getItem(WEB_LANG_KEY) || 'tr';
   } catch {
     return 'tr';
+  }
+}
+
+export function hasChosenLanguage(): boolean {
+  try {
+    return localStorage.getItem(LANG_CHOSEN_KEY) === '1';
+  } catch {
+    return true;
+  }
+}
+
+export function markLanguageChosen(): void {
+  try {
+    localStorage.setItem(LANG_CHOSEN_KEY, '1');
+  } catch {
+    // ignore
   }
 }
 

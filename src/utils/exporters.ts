@@ -1,4 +1,5 @@
 import type { Project, ScriptBlock, ScriptBlockType } from '../types/project.ts';
+import { isRichHtml, sanitizeRichHtml, stripHtml } from './entityTracker.ts';
 
 function uid(prefix = 'id'): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
@@ -31,7 +32,7 @@ export function escapeCsvCell(value: string | number | undefined): string {
 }
 
 export function countWords(text: string): number {
-  const trimmed = String(text ?? '').trim();
+  const trimmed = stripHtml(String(text ?? '')).trim();
   if (!trimmed) return 0;
   return trimmed.split(/\s+/).length;
 }
@@ -223,7 +224,8 @@ export function exportNovelMarkdown(project: Project): string {
     }
     parts.push(`## ${ch.title || 'Untitled Chapter'}`, '');
     if (ch.content.trim()) {
-      parts.push(ch.content.trim(), '');
+      const mdBody = isRichHtml(ch.content) ? stripHtml(ch.content) : ch.content.trim();
+      parts.push(mdBody, '');
     }
     parts.push('---', '');
   }
@@ -238,6 +240,7 @@ function renderInlineMarkdown(text: string): string {
 }
 
 function renderSimpleMarkdownToHtml(content: string): string {
+  if (isRichHtml(content)) return sanitizeRichHtml(content);
   const blocks = String(content ?? '').split(/\n{2,}/);
   return blocks
     .map((raw) => {
@@ -469,8 +472,145 @@ export function exportGraphSvg(project: Project): string {
     )
     .join('\n');
 
+  const drawingsSvg = (project.graph.drawings ?? [])
+    .map((d) => {
+      if (d.kind === 'freehand' && d.points.length >= 2) {
+        const pts = d.points.map((p) => `${p.x},${p.y}`).join(' ');
+        return `<polyline points="${pts}" fill="none" stroke="${escapeXml(d.color)}" stroke-width="${d.width}" stroke-linecap="round" stroke-linejoin="round" />`;
+      }
+      if (d.kind === 'arrow' && d.points.length >= 2) {
+        const a = d.points[0];
+        const b = d.points[d.points.length - 1];
+        return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${escapeXml(d.color)}" stroke-width="${d.width}" />`;
+      }
+      if (d.kind === 'box' && d.points.length >= 2) {
+        const a = d.points[0];
+        const b = d.points[d.points.length - 1];
+        const x = Math.min(a.x, b.x);
+        const y = Math.min(a.y, b.y);
+        return `<rect x="${x}" y="${y}" width="${Math.abs(b.x - a.x)}" height="${Math.abs(b.y - a.y)}" rx="10" fill="none" stroke="${escapeXml(d.color)}" stroke-width="${d.width}" stroke-dasharray="6 4" />`;
+      }
+      if (d.kind === 'text' && d.points[0] && d.text) {
+        return `<text x="${d.points[0].x}" y="${d.points[0].y}" fill="${escapeXml(d.color)}" font-size="14" font-weight="600" font-family="sans-serif">${escapeXml(d.text)}</text>`;
+      }
+      return '';
+    })
+    .join('\n');
+
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minX} ${minY} ${w} ${h}" style="background:#0f1117">
+${drawingsSvg}
 ${edgesSvg}
 ${nodesSvg}
 </svg>`;
+}
+
+export function convertBookToScreenplay(project: Project): ScriptBlock[] {
+  const isTr = project.language === 'tr';
+  const isDe = project.language === 'de';
+  const upper = (s: string) => s.toLocaleUpperCase(isTr ? 'tr-TR' : 'en-US');
+  const intPrefix = isTr ? 'İÇ.' : isDe ? 'INNEN.' : 'INT.';
+  const dayLabel = isTr ? 'GÜNDÜZ' : isDe ? 'TAG' : project.language === 'es' ? 'DÍA' : project.language === 'fr' ? 'JOUR' : 'DAY';
+  const cutLabel = isTr ? 'KESME:' : isDe ? 'SCHNITT AUF:' : project.language === 'es' ? 'CORTE A:' : project.language === 'fr' ? 'COUPER À :' : 'CUT TO:';
+
+  const charSheets = project.sheets.filter((s) => s.category === 'character');
+  const locSheets = project.sheets.filter((s) => s.category === 'location');
+  const findCharByMention = (text: string): string | null => {
+    const lower = text.toLocaleLowerCase('tr-TR');
+    for (const c of charSheets) {
+      const full = c.name.trim();
+      const last = full.split(/\s+/).pop() || full;
+      if (lower.includes(full.toLocaleLowerCase('tr-TR')) || (last.length >= 3 && lower.includes(last.toLocaleLowerCase('tr-TR')))) {
+        return upper(full);
+      }
+    }
+    return null;
+  };
+
+  const detectParenthetical = (text: string): string | null => {
+    const l = text.toLocaleLowerCase('tr-TR');
+    if (/(fısılda|kısık|sessiz|whisper|quietly|softly)/.test(l)) return isTr ? '(sessizce)' : '(quietly)';
+    if (/(bağır|haykır|shout|yell|scream)/.test(l)) return isTr ? '(bağırarak)' : '(shouting)';
+    if (/(gül|kahkaha|laugh|chuckle)/.test(l)) return isTr ? '(gülerek)' : '(laughing)';
+    return null;
+  };
+
+  const out: ScriptBlock[] = [];
+
+  project.chapters.forEach((ch, chIdx) => {
+    const linkedLoc = ch.locationId ? locSheets.find((l) => l.id === ch.locationId) : undefined;
+    const povChar = ch.povCharacterId ? charSheets.find((c) => c.id === ch.povCharacterId) : undefined;
+    const locTitle = upper(linkedLoc?.name || ch.title || `BÖLÜM ${chIdx + 1}`);
+
+    if (chIdx > 0) {
+      out.push({ id: uid('blk'), type: 'transition', text: cutLabel });
+    }
+    out.push({ id: uid('blk'), type: 'scene', text: `${intPrefix} ${locTitle} - ${dayLabel}` });
+
+    const plain = stripHtml(ch.content || '');
+    const paragraphs = plain.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+    let sceneSubCount = 1;
+
+    for (const para of paragraphs) {
+      // Scene breaks start a new scene heading
+      if (/^(\*\*\*|\* \* \*|---)$/.test(para)) {
+        sceneSubCount += 1;
+        out.push({ id: uid('blk'), type: 'transition', text: cutLabel });
+        out.push({ id: uid('blk'), type: 'scene', text: `${intPrefix} ${locTitle} (${sceneSubCount}) - ${dayLabel}` });
+        continue;
+      }
+
+      // Skip markdown heading markers
+      if (para.startsWith('#')) {
+        const clean = para.replace(/^#+\s*/, '').trim();
+        if (clean) out.push({ id: uid('blk'), type: 'note', text: clean });
+        continue;
+      }
+
+      // Pattern A: "CHARACTER: dialogue"
+      const colonMatch = para.match(/^([A-ZÇĞİÖŞÜÄÖßÉÈÀ][A-ZÇĞİÖŞÜÄÖßÉÈÀa-zçğıöşüäößéèà\s'.]{1,28}):\s*(.+)$/);
+      if (colonMatch) {
+        const speaker = upper(colonMatch[1].trim());
+        const line = colonMatch[2].replace(/^["“«]|["”»]$/g, '').trim();
+        out.push({ id: uid('blk'), type: 'character', text: speaker });
+        out.push({ id: uid('blk'), type: 'dialogue', text: line });
+        continue;
+      }
+
+      // Pattern B: Quoted speech "..." / “...” / «...»
+      const quoteMatch = para.match(/["“«]([^"”»]{2,})["”»]/);
+      if (quoteMatch) {
+        const spoken = quoteMatch[1].trim();
+        const narrative = para.replace(quoteMatch[0], '').replace(/\s{2,}/g, ' ').trim();
+        if (narrative) out.push({ id: uid('blk'), type: 'action', text: narrative });
+        const speaker = findCharByMention(para) || (povChar ? upper(povChar.name) : null) || (isTr ? 'KARAKTER' : 'CHARACTER');
+        out.push({ id: uid('blk'), type: 'character', text: speaker });
+        const paren = detectParenthetical(narrative);
+        if (paren) out.push({ id: uid('blk'), type: 'parenthetical', text: paren });
+        out.push({ id: uid('blk'), type: 'dialogue', text: spoken });
+        continue;
+      }
+
+      // Pattern C: Em-dash dialogue "— ..."
+      if (/^[—–-]\s+/.test(para)) {
+        const spoken = para.replace(/^[—–-]\s+/, '').trim();
+        const speaker = (povChar ? upper(povChar.name) : null) || (isTr ? 'KARAKTER' : 'CHARACTER');
+        out.push({ id: uid('blk'), type: 'character', text: speaker });
+        out.push({ id: uid('blk'), type: 'dialogue', text: spoken });
+        continue;
+      }
+
+      // Default: Action description (strip basic markdown markers)
+      out.push({
+        id: uid('blk'),
+        type: 'action',
+        text: para.replace(/^>\s*/, '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/\*(.+?)\*/g, '$1'),
+      });
+    }
+  });
+
+  if (out.length === 0) {
+    out.push({ id: uid('blk'), type: 'scene', text: `${intPrefix} - ${dayLabel}` });
+    out.push({ id: uid('blk'), type: 'action', text: '' });
+  }
+  return out;
 }

@@ -785,3 +785,55 @@ button { cursor: pointer; }
 }
 .map-pin-btn { position: absolute; transform: translate(-50%, -100%); border: none; background: transparent; padding: 0; cursor: pointer; display: flex; flex-direction: column; align-items: center; z-index: 5; }
 .map-pin-tag { font-size: 11px; font-weight: 600; background: rgba(12, 14, 20, 0.92); color: #f8fafc; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 5px; padding: 2px 7px; margin-bottom: 2px; white-space: nowrap; }
+
+/* v2.1 Rich Editor, Autocomplete Highlight & Toolbar Separator */
+.rich-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 10px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  position: sticky;
+  top: 0;
+  z-index: 15;
+}
+.toolbar-sep {
+  width: 1px;
+  height: 20px;
+  background: var(--border-strong);
+  margin: 0 3px;
+}
+.novel-rich-editor {
+  flex: 1;
+  min-height: 460px;
+  background: var(--paper);
+  color: var(--paper-text);
+  border: 1px solid var(--paper-border);
+  border-radius: 10px;
+  padding: 42px 52px;
+  outline: none;
+  box-shadow: var(--shadow);
+  overflow-y: auto;
+}
+.novel-rich-editor:empty::before {
+  content: attr(data-placeholder);
+  color: #94a3b8;
+  pointer-events: none;
+}
+.novel-rich-editor p { margin: 0 0 12px; }
+.novel-rich-editor h1 { font-size: 1.7em; margin: 18px 0 10px; }
+.novel-rich-editor h2 { font-size: 1.35em; margin: 16px 0 8px; }
+.novel-rich-editor blockquote {
+  margin: 14px 20px;
+  padding: 6px 14px;
+  border-left: 3px solid #cbd5e1;
+  color: #475569;
+  font-style: italic;
+}
+.autocomplete-item.highlighted {
+  background: var(--accent-soft);
+  color: var(--accent);
+}

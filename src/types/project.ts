@@ -94,6 +94,7 @@ export interface StoryboardPanel {
   id: string;
   shotNumber: string;
   sceneRef: string;
+  section?: string;
   title: string;
   image?: string;
   aspectRatio: AspectRatio;
@@ -135,6 +136,29 @@ export interface GraphEdge {
   label: string;
   relationType: RelationType;
   color: string;
+}
+
+export interface GraphDrawing {
+  id: string;
+  kind: 'freehand' | 'arrow' | 'box' | 'text';
+  color: string;
+  width: number;
+  points: { x: number; y: number }[];
+  text?: string;
+}
+
+export interface EntityUsage {
+  source: 'screenplay' | 'novel' | 'storyboard';
+  targetId: string;
+  sceneIndex?: number;
+  title: string;
+  snippet: string;
+}
+
+export interface EntityReport {
+  totalCount: number;
+  firstAppearance: EntityUsage | null;
+  usages: EntityUsage[];
 }
 
 export interface MapPin {
@@ -199,10 +223,18 @@ export interface Project {
   author: string;
   logline: string;
   genre: string;
+  genres?: string[];
   type: ProjectType;
   language: Language;
   wordGoal: number;
   coverImage?: string;
+  treatment?: string;
+  completedStages?: string[];
+  novelStyle?: {
+    fontFamily: string;
+    fontSize: number;
+    lineHeight: number;
+  };
   updatedAt: string;
   script: ScriptBlock[];
   chapters: Chapter[];
@@ -212,6 +244,7 @@ export interface Project {
   graph: {
     nodes: GraphNode[];
     edges: GraphEdge[];
+    drawings?: GraphDrawing[];
   };
   worldMaps: WorldMap[];
   moodboard: MoodItem[];

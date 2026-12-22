@@ -42,7 +42,8 @@ export function NewProjectWizard({ lang, onClose, onCreate }: Props) {
   const [projectType, setProjectType] = useState<ProjectType>('hybrid');
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
-  const [genre, setGenre] = useState('');
+  const [selectedGenres, setSelectedGenres] = useState<string[]>([]);
+  const [customGenre, setCustomGenre] = useState('');
   const [logline, setLogline] = useState('');
   const [wordGoal, setWordGoal] = useState(50000);
   const [coverImage, setCoverImage] = useState<string | undefined>(undefined);
@@ -63,6 +64,19 @@ export function NewProjectWizard({ lang, onClose, onCreate }: Props) {
   const [creating, setCreating] = useState(false);
 
   const genreChips = isTr ? GENRE_CHIPS_TR : GENRE_CHIPS_EN;
+
+  const toggleGenre = (g: string) => {
+    setSelectedGenres((prev) =>
+      prev.includes(g) ? prev.filter((x) => x !== g) : [...prev, g]
+    );
+  };
+
+  const addCustomGenre = () => {
+    const clean = customGenre.trim();
+    if (!clean) return;
+    if (!selectedGenres.includes(clean)) setSelectedGenres((prev) => [...prev, clean]);
+    setCustomGenre('');
+  };
 
   const uploadCover = async () => {
     const img = await pickImageFile(1280);
@@ -101,7 +115,7 @@ export function NewProjectWizard({ lang, onClose, onCreate }: Props) {
           category: 'world',
           name: validWorld || (isTr ? 'Ana Dünya' : 'Main World'),
           subtitle: worldEra.trim(),
-          tags: genre ? [genre.toLowerCase()] : [],
+          tags: selectedGenres.map((x) => x.toLowerCase()),
           summary: worldRules.trim(),
           fields: {
             history: worldEra.trim(),
@@ -201,7 +215,8 @@ export function NewProjectWizard({ lang, onClose, onCreate }: Props) {
         id: `proj_${Date.now()}`,
         title: title.trim() || (isTr ? 'Adsız Proje' : 'Untitled Project'),
         author: author.trim(),
-        genre: genre.trim(),
+        genre: selectedGenres.join(', '),
+        genres: selectedGenres,
         logline: logline.trim(),
         type: projectType,
         language: lang,
@@ -345,8 +360,22 @@ export function NewProjectWizard({ lang, onClose, onCreate }: Props) {
                       <input className="input" value={author} onChange={(e) => setAuthor(e.target.value)} />
                     </div>
                     <div>
-                      <label className="field-label">{t(lang, 'dash_genre')}</label>
-                      <input className="input" value={genre} onChange={(e) => setGenre(e.target.value)} />
+                      <label className="field-label">{t(lang, 'dash_genre')} ({selectedGenres.length})</label>
+                      <div style={{ display: 'flex', gap: 5 }}>
+                        <input
+                          className="input"
+                          placeholder={t(lang, 'genre_addPlaceholder')}
+                          value={customGenre}
+                          onChange={(e) => setCustomGenre(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              addCustomGenre();
+                            }
+                          }}
+                        />
+                        <button type="button" className="btn btn-sm" onClick={addCustomGenre}>+</button>
+                      </div>
                     </div>
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
@@ -354,14 +383,25 @@ export function NewProjectWizard({ lang, onClose, onCreate }: Props) {
                       <button
                         key={g}
                         type="button"
-                        className={`btn btn-sm ${genre === g ? 'btn-primary' : 'btn-ghost'}`}
+                        className={`btn btn-sm ${selectedGenres.includes(g) ? 'btn-primary' : 'btn-ghost'}`}
                         style={{ border: '1px solid var(--border)' }}
-                        onClick={() => setGenre(g)}
+                        onClick={() => toggleGenre(g)}
                       >
                         {g}
                       </button>
                     ))}
                   </div>
+                  {selectedGenres.length > 0 && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
+                      <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>{t(lang, 'genre_selected')}:</span>
+                      {selectedGenres.map((g) => (
+                        <span key={g} className="badge" style={{ color: 'var(--accent)', gap: 4 }}>
+                          {g}
+                          <button type="button" style={{ border: 'none', background: 'transparent', padding: 0, color: 'inherit' }} onClick={() => toggleGenre(g)}>×</button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="field-label">{t(lang, 'wiz_cover')}</label>

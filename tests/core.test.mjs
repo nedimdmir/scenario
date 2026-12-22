@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LOCALES } from '../src/i18n/locales.ts';
 import {
+  convertBookToScreenplay,
   countWords,
   estimateScriptPages,
   exportFDX,
@@ -14,6 +15,13 @@ import {
   exportStoryboardHtml,
   importFountain,
 } from '../src/utils/exporters.ts';
+import {
+  analyzeEntityUsages,
+  findEntitySuggestions,
+  markdownToRichHtml,
+  sanitizeRichHtml,
+  stripHtml,
+} from '../src/utils/entityTracker.ts';
 import {
   generateBibleDocx,
   generateNovelDocx,
@@ -196,4 +204,92 @@ test('character SVG builder generates valid SVG markup', () => {
   assert.ok(svg.startsWith('<svg'));
   assert.ok(svg.includes('</svg>'));
   assert.ok(svg.includes(d.outfitPrimary));
+});
+
+test('rich HTML sanitizer strips scripts and preserves safe styles', () => {
+  const dirty = '<p style="text-align: center; color: #ff0000" onclick="alert(1)">Hello <script>evil()</script><strong>World</strong></p>';
+  const clean = sanitizeRichHtml(dirty);
+  assert.ok(!clean.includes('<script>'));
+  assert.ok(!clean.includes('onclick'));
+  assert.ok(clean.includes('text-align: center'));
+  assert.ok(clean.includes('<strong>World</strong>'));
+  assert.equal(stripHtml(clean), 'Hello World');
+  assert.equal(countWords(dirty), 2);
+});
+
+test('markdownToRichHtml converts markdown safely', () => {
+  const html = markdownToRichHtml('## Title\n\nHello **bold** *italic*');
+  assert.ok(html.includes('<h2>Title</h2>'));
+  assert.ok(html.includes('<strong>bold</strong>'));
+  assert.ok(html.includes('<em>italic</em>'));
+});
+
+test('convertBookToScreenplay parses chapters, scene breaks, and dialogue', () => {
+  const p = {
+    ...makeFixture(),
+    sheets: [
+      { id: 'c1', category: 'character', name: 'Kaptan Deniz', subtitle: '', tags: [], summary: '', fields: {}, customFields: [], gallery: [], linkedIds: [] },
+      { id: 'l1', category: 'location', name: 'Avalon-7', subtitle: '', tags: [], summary: '', fields: {}, customFields: [], gallery: [], linkedIds: [] },
+    ],
+    chapters: [
+      {
+        id: 'ch1',
+        part: 'Part I',
+        title: 'Bölüm 1',
+        synopsis: '',
+        locationId: 'l1',
+        content: '<p>Deniz koridorda yürüdü.</p><p>Deniz fısıldayarak "Burada biri var." dedi.</p><p>***</p><p>ARAS: Hemen dur!</p>',
+        status: 'draft',
+        notes: '',
+      },
+    ],
+  };
+  const blocks = convertBookToScreenplay(p);
+  assert.ok(blocks.some((b) => b.type === 'scene' && b.text.includes('AVALON-7')));
+  assert.ok(blocks.some((b) => b.type === 'character' && b.text.includes('DENİZ')));
+  assert.ok(blocks.some((b) => b.type === 'dialogue' && b.text.includes('Burada biri var')));
+  assert.ok(blocks.some((b) => b.type === 'transition'));
+  assert.ok(blocks.some((b) => b.type === 'character' && b.text === 'ARAS'));
+});
+
+test('analyzeEntityUsages tracks first appearance across script, novel HTML, and storyboard', () => {
+  const sheet = { id: 'c1', category: 'character', name: 'Kaptan Deniz', subtitle: 'Pilot', tags: [], summary: '', fields: {}, customFields: [], gallery: [], linkedIds: [] };
+  const p = { ...makeFixture(), sheets: [sheet] };
+  p.chapters[0].content = '<p><strong>Deniz</strong> kapıyı açtı.</p>';
+  p.storyboard[0].action = 'Deniz looks at the console';
+  const report = analyzeEntityUsages(p, sheet);
+  assert.ok(report.totalCount >= 3);
+  assert.equal(report.firstAppearance?.source, 'screenplay');
+  assert.ok(report.usages.some((u) => u.source === 'novel'));
+  assert.ok(report.usages.some((u) => u.source === 'storyboard'));
+  assert.equal(findEntitySuggestions([sheet], 'den')[0]?.id, 'c1');
+});
+
+test('exportGraphSvg renders custom freehand drawings and generateNovelDocx handles rich HTML', async () => {
+  const p = {
+    ...makeFixture(),
+    graph: {
+      ...makeFixture().graph,
+      drawings: [
+        { id: 'd1', kind: 'freehand', color: '#f5b44b', width: 3, points: [{ x: 10, y: 10 }, { x: 80, y: 90 }] },
+      ],
+    },
+    chapters: [
+      {
+        id: 'ch1',
+        part: 'Part I',
+        title: 'Rich Chapter',
+        synopsis: '',
+        content: '<h2 style="text-align: center">Heading</h2><p style="text-align: right; color: #b91c1c"><strong>Styled</strong> line</p>',
+        status: 'draft',
+        notes: '',
+      },
+    ],
+  };
+  const svg = exportGraphSvg(p);
+  assert.ok(svg.includes('<polyline'));
+  assert.ok(svg.includes('10,10 80,90'));
+  const docx = await generateNovelDocx(p);
+  assert.equal(docx[0], 0x50);
+  assert.equal(docx[1], 0x4b);
 });

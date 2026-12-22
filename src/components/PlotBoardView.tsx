@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Kanban,
   Plus,
+  Search,
   Table2,
   Trash2,
 } from 'lucide-react';
@@ -28,6 +29,7 @@ export function PlotBoardView({
 }: Props) {
   const [view, setView] = useState<'cork' | 'matrix'>('cork');
   const [tplId, setTplId] = useState('');
+  const [search, setSearch] = useState('');
 
   const addBeat = (act: 1 | 2 | 3, plotlineId?: string) => {
     const pl = project.plotlines.find((p) => p.id === plotlineId) ?? project.plotlines[0];
@@ -80,6 +82,11 @@ export function PlotBoardView({
   };
 
   const scenes = project.script.filter((b) => b.type === 'scene');
+  const visibleBeats = project.beats.filter((b) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return b.title.toLowerCase().includes(q) || b.summary.toLowerCase().includes(q);
+  });
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
@@ -100,6 +107,10 @@ export function PlotBoardView({
           </button>
         </div>
         <div className="toolbar-group">
+          <div style={{ position: 'relative', width: 160 }}>
+            <Search size={12} style={{ position: 'absolute', left: 9, top: 8, color: 'var(--text-dim)' }} />
+            <input className="input" style={{ padding: '4px 8px 4px 26px', fontSize: 12 }} placeholder={t(lang, 'search_beats')} value={search} onChange={(e) => setSearch(e.target.value)} />
+          </div>
           <select
             className="select select-compact"
             value={tplId}
@@ -156,7 +167,7 @@ export function PlotBoardView({
         {view === 'cork' ? (
           <div className="plot-columns">
             {ACTS.map((act) => {
-              const items = project.beats.filter((b) => b.act === act);
+              const items = visibleBeats.filter((b) => b.act === act);
               return (
                 <div key={act} className="plot-col">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '2px 4px 6px' }}>

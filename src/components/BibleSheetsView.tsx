@@ -1,6 +1,10 @@
 import { useMemo, useState } from 'react';
 import {
+  ArrowUpRight,
+  BookOpen,
+  Clapperboard,
   FileDown,
+  Film,
   Globe,
   Link2,
   MapPin,
@@ -14,8 +18,9 @@ import {
   User,
   X,
 } from 'lucide-react';
-import type { Language, Project, Sheet, SheetCategory } from '../types/project';
+import type { EntityUsage, Language, Project, Sheet, SheetCategory } from '../types/project';
 import { getSheetFields, t } from '../i18n';
+import { analyzeEntityUsages } from '../utils/entityTracker';
 import { pickImageFile } from '../utils/storage';
 
 interface Props {
@@ -26,6 +31,7 @@ interface Props {
   onChangeSheets: (sheets: Sheet[]) => void;
   onDesignCharacter: (sheetId: string) => void;
   onExportBibleDocx: () => void;
+  onJumpToUsage: (usage: EntityUsage) => void;
 }
 
 const CATS: SheetCategory[] = ['world', 'character', 'item', 'location', 'lore'];
@@ -54,6 +60,7 @@ export function BibleSheetsView({
   onChangeSheets,
   onDesignCharacter,
   onExportBibleDocx,
+  onJumpToUsage,
 }: Props) {
   const [filterCat, setFilterCat] = useState<'all' | SheetCategory>('all');
   const [search, setSearch] = useState('');
@@ -68,12 +75,18 @@ export function BibleSheetsView({
         s.name.toLowerCase().includes(q) ||
         s.subtitle.toLowerCase().includes(q) ||
         s.summary.toLowerCase().includes(q) ||
-        s.tags.some((tg) => tg.toLowerCase().includes(q))
+        s.tags.some((tg) => tg.toLowerCase().includes(q)) ||
+        Object.values(s.fields).some((v) => v.toLowerCase().includes(q)) ||
+        s.customFields.some((cf) => cf.key.toLowerCase().includes(q) || cf.value.toLowerCase().includes(q))
       );
     });
   }, [project.sheets, filterCat, search]);
 
   const active = project.sheets.find((s) => s.id === selectedSheetId) ?? null;
+  const usageReport = useMemo(
+    () => (active ? analyzeEntityUsages(project, active) : null),
+    [project, active]
+  );
 
   const updateSheet = (id: string, patch: Partial<Sheet>) => {
     onChangeSheets(project.sheets.map((s) => (s.id === id ? { ...s, ...patch } : s)));
@@ -144,7 +157,7 @@ export function BibleSheetsView({
             <input
               className="input"
               style={{ padding: '5px 8px 5px 28px', fontSize: 12.5 }}
-              placeholder={t(lang, 'action_search')}
+              placeholder={filterCat === 'all' ? t(lang, 'action_search') : `${t(lang, `sheet_${filterCat}` as const)} — ${t(lang, 'action_search')}`}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -488,6 +501,73 @@ export function BibleSheetsView({
                   })}
                 </div>
               </div>
+
+              {/* Entity Appearances & Usage Tracker */}
+              {usageReport && (
+                <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                    <h3 style={{ margin: 0, fontSize: 13.5 }}>{t(lang, 'usage_title')}</h3>
+                    <span className="badge" style={{ color: 'var(--accent)' }}>
+                      {usageReport.totalCount} {t(lang, 'usage_total')}
+                    </span>
+                  </div>
+                  {usageReport.firstAppearance && (
+                    <button
+                      onClick={() => onJumpToUsage(usageReport.firstAppearance!)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '8px 12px',
+                        borderRadius: 8,
+                        background: 'var(--accent-soft)',
+                        border: '1px solid rgba(245,180,75,0.35)',
+                        textAlign: 'left',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--accent)', textTransform: 'uppercase' }}>
+                          {t(lang, 'usage_firstSeen')}
+                        </div>
+                        <strong style={{ fontSize: 13 }}>{usageReport.firstAppearance.title}</strong>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{usageReport.firstAppearance.snippet}</div>
+                      </div>
+                      <span className="btn btn-sm btn-primary"><ArrowUpRight size={13} /> {t(lang, 'usage_jump')}</span>
+                    </button>
+                  )}
+                  {usageReport.usages.length === 0 ? (
+                    <div style={{ fontSize: 12.5, color: 'var(--text-dim)' }}>{t(lang, 'usage_none')}</div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 240, overflowY: 'auto' }}>
+                      {usageReport.usages.map((u, i) => (
+                        <button
+                          key={`${u.source}_${u.targetId}_${i}`}
+                          onClick={() => onJumpToUsage(u)}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 10,
+                            padding: '7px 10px',
+                            borderRadius: 7,
+                            background: 'var(--bg-elev)',
+                            border: '1px solid var(--border)',
+                            textAlign: 'left',
+                          }}
+                        >
+                          <span style={{ color: 'var(--accent)', flexShrink: 0 }}>
+                            {u.source === 'screenplay' ? <Clapperboard size={14} /> : u.source === 'novel' ? <BookOpen size={14} /> : <Film size={14} />}
+                          </span>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontWeight: 600, fontSize: 12 }}>{u.title}</div>
+                            <div style={{ fontSize: 11, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.snippet}</div>
+                          </div>
+                          <ArrowUpRight size={13} color="var(--text-dim)" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Gallery */}
               <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

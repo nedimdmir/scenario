@@ -1,22 +1,36 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
+  BookOpen,
+  CheckSquare,
+  ChevronDown,
+  ChevronUp,
   FileDown,
+  FileText,
   FileUp,
   Film,
+  Hash,
   Plus,
+  Search,
+  Square,
   Trash2,
   X,
 } from 'lucide-react';
-import type { Language, Project, ScriptBlock, ScriptBlockType } from '../types/project';
+import type { Language, NavSection, Project, ScriptBlock, ScriptBlockType, Sheet } from '../types/project';
 import { t } from '../i18n';
 import { estimateScriptPages } from '../utils/exporters';
+import { findEntitySuggestions } from '../utils/entityTracker';
 
 interface Props {
   project: Project;
   lang: Language;
+  jumpBlockId?: string | null;
+  onClearJump?: () => void;
   onChangeScript: (blocks: ScriptBlock[]) => void;
+  onChangeMeta: (patch: Partial<Project>) => void;
+  onNavigate: (sec: NavSection) => void;
   onSyncStoryboard: () => void;
+  onConvertFromBook: () => void;
   onImportFountain: () => void;
   onExportFountain: () => void;
   onExportFdx: () => void;
@@ -55,8 +69,13 @@ function makeId() {
 export function ScreenplayView({
   project,
   lang,
+  jumpBlockId,
+  onClearJump,
   onChangeScript,
+  onChangeMeta,
+  onNavigate,
   onSyncStoryboard,
+  onConvertFromBook,
   onImportFountain,
   onExportFountain,
   onExportFdx,
@@ -65,7 +84,36 @@ export function ScreenplayView({
 }: Props) {
   const [focusId, setFocusId] = useState<string | null>(project.script[0]?.id ?? null);
   const [showBreakdown, setShowBreakdown] = useState(false);
+  const [showStages, setShowStages] = useState(true);
+  const [showTreatment, setShowTreatment] = useState(false);
+  const [showSceneNums, setShowSceneNums] = useState(true);
+  const [sceneSearch, setSceneSearch] = useState('');
+  const [suggIdx, setSuggIdx] = useState(0);
+  const [suggDismissed, setSuggDismissed] = useState(false);
+
   const inputRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  const lastTabRef = useRef<{ time: number; blockId: string }>({ time: 0, blockId: '' });
+
+  const scenes = useMemo(
+    () =>
+      project.script
+        .map((b, idx) => ({ block: b, idx }))
+        .filter((x) => x.block.type === 'scene'),
+    [project.script]
+  );
+
+  const filteredScenes = useMemo(() => {
+    const q = sceneSearch.trim().toLowerCase();
+    if (!q) return scenes;
+    return scenes.filter(({ block }) => block.text.toLowerCase().includes(q));
+  }, [scenes, sceneSearch]);
+
+  // Build scene number lookup for rendering margin numbers
+  const sceneNumMap = useMemo(() => {
+    const m = new Map<string, number>();
+    scenes.forEach((s, i) => m.set(s.block.id, i + 1));
+    return m;
+  }, [scenes]);
 
   const breakdown = useMemo(() => {
     const castCounts = new Map<string, number>();
@@ -88,36 +136,8 @@ export function ScreenplayView({
         castCounts.set(currentChar, (castCounts.get(currentChar) || 0) + 1);
       }
     }
-    const cast = Array.from(castCounts.entries()).sort((a, b) => b[1] - a[1]);
-    return { cast, intCount, extCount, dayCount, nightCount };
+    return { cast: Array.from(castCounts.entries()).sort((a, b) => b[1] - a[1]), intCount, extCount, dayCount, nightCount };
   }, [project.script]);
-
-  const scenes = useMemo(
-    () =>
-      project.script
-        .map((b, idx) => ({ block: b, idx }))
-        .filter((x) => x.block.type === 'scene'),
-    [project.script]
-  );
-
-  const charNames = useMemo(
-    () =>
-      Array.from(
-        new Set([
-          ...project.sheets.filter((s) => s.category === 'character').map((s) => s.name.toUpperCase()),
-          ...project.script.filter((b) => b.type === 'character' && b.text.trim()).map((b) => b.text.trim().toUpperCase()),
-        ])
-      ),
-    [project.sheets, project.script]
-  );
-
-  const locNames = useMemo(
-    () =>
-      project.sheets
-        .filter((s) => s.category === 'location')
-        .map((s) => s.name.toUpperCase()),
-    [project.sheets]
-  );
 
   const pages = estimateScriptPages(project.script);
 
@@ -131,6 +151,20 @@ export function ScreenplayView({
     }
   }, [project.script]);
 
+  useEffect(() => {
+    if (jumpBlockId) {
+      setFocusId(jumpBlockId);
+      setTimeout(() => {
+        const el = inputRefs.current[jumpBlockId];
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.focus();
+        }
+      }, 60);
+      onClearJump?.();
+    }
+  }, [jumpBlockId, onClearJump]);
+
   const updateBlock = (id: string, patch: Partial<ScriptBlock>) => {
     onChangeScript(project.script.map((b) => (b.id === id ? { ...b, ...patch } : b)));
   };
@@ -143,7 +177,26 @@ export function ScreenplayView({
     else next.push(nb);
     onChangeScript(next);
     setFocusId(nb.id);
-    setTimeout(() => inputRefs.current[nb.id]?.focus(), 20);
+    setSuggDismissed(false);
+    setTimeout(() => inputRefs.current[nb.id]?.focus(), 25);
+  };
+
+  const convertToCharacterAndStartDialogue = (block: ScriptBlock, charName?: string) => {
+    const name = (charName ?? block.text).trim().toUpperCase();
+    const dlgId = makeId();
+    const next: ScriptBlock[] = [];
+    for (const b of project.script) {
+      if (b.id === block.id) {
+        next.push({ ...b, type: 'character', text: name });
+        next.push({ id: dlgId, type: 'dialogue', text: '' });
+      } else {
+        next.push(b);
+      }
+    }
+    onChangeScript(next);
+    setFocusId(dlgId);
+    setSuggDismissed(true);
+    setTimeout(() => inputRefs.current[dlgId]?.focus(), 25);
   };
 
   const deleteBlock = (id: string) => {
@@ -166,10 +219,119 @@ export function ScreenplayView({
     updateBlock(block.id, { type: nextType });
   };
 
+  const getSuggestions = (block: ScriptBlock): Sheet[] => {
+    if (suggDismissed || focusId !== block.id) return [];
+    const txt = block.text;
+    // Explicit @mention inside any block
+    const atM = txt.match(/(?:^|\s)@([^\s@]{0,24})$/);
+    if (atM) return findEntitySuggestions(project.sheets, atM[1], 7);
+    // Character block suggestion
+    if (block.type === 'character') {
+      const chars = project.sheets.filter((s) => s.category === 'character');
+      const q = txt.trim();
+      const filtered = findEntitySuggestions(chars, q, 7).filter(
+        (c) => c.name.toUpperCase() !== q.toUpperCase()
+      );
+      return filtered;
+    }
+    // Action prefix match when user starts typing a known entity name
+    if (block.type === 'action') {
+      const wm = txt.match(/(?:^|\s)([A-Za-zÇĞİÖŞÜçğıöşüÄÖÜäöüßÉÈÀéèà]{2,24})$/);
+      if (wm) {
+        return findEntitySuggestions(project.sheets, wm[1], 6).filter(
+          (s) => s.name.toUpperCase() !== wm[1].toUpperCase()
+        );
+      }
+    }
+    return [];
+  };
+
+  const applySuggestion = (block: ScriptBlock, sheet: Sheet) => {
+    const txt = block.text;
+    const atM = txt.match(/(?:^|\s)(@[^\s@]{0,24})$/);
+    if (atM) {
+      updateBlock(block.id, { text: txt.slice(0, txt.length - atM[1].length) + sheet.name });
+      setSuggDismissed(true);
+      return;
+    }
+    if (block.type === 'character') {
+      updateBlock(block.id, { text: sheet.name.toUpperCase() });
+      setSuggDismissed(true);
+      return;
+    }
+    if (block.type === 'action') {
+      // If whole line is just a character prefix, turn block into character cue cleanly
+      const wholePrefix = sheet.category === 'character' && txt.trim().length > 0 && txt.trim().length <= sheet.name.length;
+      if (wholePrefix && !txt.trim().includes(' ')) {
+        updateBlock(block.id, { type: 'character', text: sheet.name.toUpperCase() });
+        setSuggDismissed(true);
+        return;
+      }
+      const wm = txt.match(/(?:^|\s)([A-Za-zÇĞİÖŞÜçğıöşüÄÖÜäöüßÉÈÀéèà]{2,24})$/);
+      if (wm) {
+        updateBlock(block.id, { text: txt.slice(0, txt.length - wm[1].length) + sheet.name });
+      }
+      setSuggDismissed(true);
+    }
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>, block: ScriptBlock) => {
-    if (e.key === 'Tab') {
+    const suggs = getSuggestions(block);
+
+    // Arrow key navigation inside suggestions popup
+    if (suggs.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSuggIdx((i) => (i + 1) % suggs.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSuggIdx((i) => (i - 1 + suggs.length) % suggs.length);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setSuggDismissed(true);
+        return;
+      }
+      if (e.key === 'Tab' && !e.shiftKey) {
+        e.preventDefault();
+        applySuggestion(block, suggs[suggIdx] || suggs[0]);
+        lastTabRef.current = { time: Date.now(), blockId: block.id };
+        return;
+      }
+    }
+
+    if (e.key === 'Tab' && !e.shiftKey) {
       e.preventDefault();
-      cycleType(block, e.shiftKey ? -1 : 1);
+      const now = Date.now();
+      const isDoubleTab =
+        lastTabRef.current.blockId === block.id && now - lastTabRef.current.time < 500;
+      lastTabRef.current = { time: now, blockId: block.id };
+
+      if (isDoubleTab) {
+        // Double-Tab jumps immediately to centered Dialogue!
+        if (block.type === 'character' && block.text.trim()) {
+          insertBlockAfter(block.id, 'dialogue', '');
+        } else if (block.type === 'action' && block.text.trim()) {
+          const matchesChar = project.sheets.some(
+            (s) => s.category === 'character' && s.name.toUpperCase() === block.text.trim().toUpperCase()
+          );
+          if (matchesChar || (block.text.trim().length <= 28 && !block.text.trim().includes('.'))) {
+            convertToCharacterAndStartDialogue(block);
+          } else {
+            updateBlock(block.id, { type: 'dialogue' });
+          }
+        } else {
+          updateBlock(block.id, { type: 'dialogue' });
+        }
+        return;
+      }
+      cycleType(block, 1);
+    } else if (e.key === 'Tab' && e.shiftKey) {
+      e.preventDefault();
+      cycleType(block, -1);
     } else if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       insertBlockAfter(block.id, nextTypeAfterEnter(block.type));
@@ -188,6 +350,23 @@ export function ScreenplayView({
     }
   };
 
+  const completedStages = project.completedStages ?? [];
+  const toggleStage = (id: string) => {
+    const next = completedStages.includes(id)
+      ? completedStages.filter((x) => x !== id)
+      : [...completedStages, id];
+    onChangeMeta({ completedStages: next });
+  };
+
+  const stages = [
+    { id: 'idea', label: t(lang, 'stage_1_idea'), run: () => onNavigate('dashboard') },
+    { id: 'treatment', label: t(lang, 'stage_2_treatment'), run: () => setShowTreatment(true) },
+    { id: 'world', label: t(lang, 'stage_3_world'), run: () => onNavigate('sheets') },
+    { id: 'beats', label: t(lang, 'stage_4_beats'), run: () => onNavigate('plot') },
+    { id: 'script', label: t(lang, 'stage_5_script'), run: () => {} },
+    { id: 'board', label: t(lang, 'stage_6_board'), run: () => onNavigate('storyboard') },
+  ];
+
   const activeBlock = project.script.find((b) => b.id === focusId);
 
   return (
@@ -196,47 +375,54 @@ export function ScreenplayView({
         <div className="toolbar-group">
           <h2 className="view-title">{t(lang, 'nav_screenplay')}</h2>
           <span className="badge">{pages} p · ~{Math.round(pages)} {t(lang, 'dash_min')}</span>
-          <span style={{ fontSize: 11.5, color: 'var(--text-dim)', marginLeft: 6 }}>
-            {t(lang, 'script_hints')}
-          </span>
+          <span className="badge" style={{ color: 'var(--accent)' }}>{t(lang, 'script_doubleTabHint')}</span>
         </div>
         <div className="toolbar-group">
+          <button className={`btn btn-sm ${showSceneNums ? 'btn-primary' : ''}`} onClick={() => setShowSceneNums((v) => !v)} title={t(lang, 'script_sceneNumbers')}>
+            <Hash size={13} />
+          </button>
+          <button className="btn btn-sm" onClick={() => setShowTreatment(true)}>
+            <FileText size={13} /> {t(lang, 'script_treatment')}
+          </button>
+          <button className="btn btn-sm" onClick={onConvertFromBook}>
+            <BookOpen size={13} /> {t(lang, 'convert_bookToScript')}
+          </button>
           <button className="btn btn-sm" onClick={() => setShowBreakdown(true)}>
             <BarChart3 size={13} /> {t(lang, 'script_breakdown')}
           </button>
-          <button className="btn btn-sm" onClick={onImportFountain}>
-            <FileUp size={13} /> {t(lang, 'import_fountain')}
-          </button>
-          <button className="btn btn-sm" onClick={onExportFountain}>
-            <FileDown size={13} /> .fountain
-          </button>
-          <button className="btn btn-sm" onClick={onExportFdx}>
-            <FileDown size={13} /> .fdx
-          </button>
-          <button className="btn btn-sm" onClick={onExportDocx}>
-            <FileDown size={13} /> .docx
-          </button>
-          <button className="btn btn-sm" onClick={onExportPdf}>
-            <FileDown size={13} /> PDF
-          </button>
+          <button className="btn btn-sm" onClick={onImportFountain}><FileUp size={13} /> .fountain</button>
+          <button className="btn btn-sm" onClick={onExportFountain}><FileDown size={13} /> .fountain</button>
+          <button className="btn btn-sm" onClick={onExportFdx}><FileDown size={13} /> .fdx</button>
+          <button className="btn btn-sm" onClick={onExportDocx}><FileDown size={13} /> .docx</button>
+          <button className="btn btn-sm" onClick={onExportPdf}><FileDown size={13} /> PDF</button>
           <button className="btn btn-sm btn-primary" onClick={onSyncStoryboard}>
             <Film size={13} /> {t(lang, 'script_syncBoard')}
           </button>
         </div>
       </div>
 
+      {/* Gentle Non-Forcing Writing Stages Guide */}
+      <div style={{ background: 'var(--bg-elev)', borderBottom: '1px solid var(--border)', padding: '5px 16px', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <button className="btn btn-ghost btn-sm" style={{ padding: '2px 6px', fontSize: 11 }} onClick={() => setShowStages((v) => !v)}>
+          {showStages ? <ChevronUp size={12} /> : <ChevronDown size={12} />} {t(lang, 'script_stages')}
+        </button>
+        {showStages && stages.map((st) => {
+          const done = completedStages.includes(st.id);
+          return (
+            <div key={st.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: done ? 'rgba(16,185,129,0.12)' : 'var(--bg-panel)', border: `1px solid ${done ? 'rgba(16,185,129,0.35)' : 'var(--border)'}`, borderRadius: 999, padding: '2px 9px', fontSize: 11 }}>
+              <button style={{ border: 'none', background: 'transparent', padding: 0, color: done ? 'var(--success)' : 'var(--text-dim)', display: 'flex' }} onClick={() => toggleStage(st.id)}>
+                {done ? <CheckSquare size={12} /> : <Square size={12} />}
+              </button>
+              <button style={{ border: 'none', background: 'transparent', padding: 0, color: done ? 'var(--success)' : 'var(--text-muted)', fontWeight: 500 }} onClick={st.run}>
+                {st.label}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+
       {/* Block type quick insert bar */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 4,
-          padding: '6px 16px',
-          background: 'var(--bg-panel)',
-          borderBottom: '1px solid var(--border)',
-          flexWrap: 'wrap',
-        }}
-      >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '6px 16px', background: 'var(--bg-panel)', borderBottom: '1px solid var(--border)', flexWrap: 'wrap' }}>
         {BLOCK_ORDER.map((bt) => (
           <button
             key={bt}
@@ -250,34 +436,13 @@ export function ScreenplayView({
           </button>
         ))}
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
-          <button
-            className="btn btn-sm"
-            onClick={() =>
-              insertBlockAfter(
-                focusId,
-                'scene',
-                `${t(lang, 'slug_int')}  - ${t(lang, 'slug_day')}`
-              )
-            }
-          >
+          <button className="btn btn-sm" onClick={() => insertBlockAfter(focusId, 'scene', `${t(lang, 'slug_int')}  - ${t(lang, 'slug_day')}`)}>
             <Plus size={12} /> {t(lang, 'slug_int')}
           </button>
-          <button
-            className="btn btn-sm"
-            onClick={() =>
-              insertBlockAfter(
-                focusId,
-                'scene',
-                `${t(lang, 'slug_ext')}  - ${t(lang, 'slug_night')}`
-              )
-            }
-          >
+          <button className="btn btn-sm" onClick={() => insertBlockAfter(focusId, 'scene', `${t(lang, 'slug_ext')}  - ${t(lang, 'slug_night')}`)}>
             <Plus size={12} /> {t(lang, 'slug_ext')}
           </button>
-          <button
-            className="btn btn-sm"
-            onClick={() => insertBlockAfter(focusId, 'transition', t(lang, 'slug_cutTo'))}
-          >
+          <button className="btn btn-sm" onClick={() => insertBlockAfter(focusId, 'transition', t(lang, 'slug_cutTo'))}>
             {t(lang, 'slug_cutTo')}
           </button>
         </div>
@@ -289,26 +454,32 @@ export function ScreenplayView({
             <strong style={{ fontSize: 12.5 }}>{t(lang, 'script_scenes')} ({scenes.length})</strong>
             <button
               className="btn btn-sm btn-primary"
-              onClick={() =>
-                insertBlockAfter(
-                  project.script[project.script.length - 1]?.id ?? null,
-                  'scene',
-                  `${t(lang, 'slug_int')}  - ${t(lang, 'slug_day')}`
-                )
-              }
+              onClick={() => insertBlockAfter(project.script[project.script.length - 1]?.id ?? null, 'scene', `${t(lang, 'slug_int')}  - ${t(lang, 'slug_day')}`)}
             >
               {t(lang, 'script_addScene')}
             </button>
           </div>
+          <div style={{ padding: '8px 8px 4px' }}>
+            <div style={{ position: 'relative' }}>
+              <Search size={12} style={{ position: 'absolute', left: 9, top: 8, color: 'var(--text-dim)' }} />
+              <input
+                className="input"
+                style={{ padding: '5px 8px 5px 26px', fontSize: 12 }}
+                placeholder={t(lang, 'search_scenes')}
+                value={sceneSearch}
+                onChange={(e) => setSceneSearch(e.target.value)}
+              />
+            </div>
+          </div>
           <div className="pane-list">
-            {scenes.map(({ block }, i) => (
+            {filteredScenes.map(({ block }) => (
               <button
                 key={block.id}
                 className={`list-row ${focusId === block.id ? 'active' : ''}`}
                 onClick={() => scrollToBlock(block.id)}
               >
                 <span style={{ color: 'var(--accent)', fontWeight: 700, fontSize: 11, minWidth: 20 }}>
-                  {i + 1}
+                  {sceneNumMap.get(block.id)}
                 </span>
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12 }}>
                   {block.text.trim() || t(lang, 'script_emptyScene')}
@@ -322,67 +493,49 @@ export function ScreenplayView({
           <div className="script-page">
             {project.script.map((block) => {
               const isFocused = focusId === block.id;
-              const q = block.text.trim().toUpperCase();
-              const suggestions =
-                isFocused && block.type === 'character'
-                  ? charNames.filter((n) => n !== q && (!q || n.includes(q))).slice(0, 6)
-                  : isFocused && block.type === 'scene' && q.length <= 12
-                  ? locNames
-                      .map((l) => `${t(lang, 'slug_int')} ${l} - ${t(lang, 'slug_day')}`)
-                      .filter((s) => s !== q)
-                      .slice(0, 5)
-                  : [];
+              const suggs = getSuggestions(block);
+              const scNum = block.type === 'scene' ? sceneNumMap.get(block.id) : undefined;
 
               return (
-                <div
-                  key={block.id}
-                  className={`script-block-row ${isFocused ? 'focused' : ''}`}
-                >
-                  <div className="script-block-meta">
-                    <button
-                      className="script-block-type-pill"
-                      onClick={() => cycleType(block, 1)}
-                      title={t(lang, `script_block_${block.type}` as const)}
-                    >
+                <div key={block.id} className={`script-block-row ${isFocused ? 'focused' : ''}`}>
+                  {showSceneNums && scNum && (
+                    <span style={{ position: 'absolute', left: -38, top: 18, fontSize: 11, fontWeight: 700, color: '#94a3b8' }}>
+                      {scNum}
+                    </span>
+                  )}
+                  <div className="script-block-meta" style={{ left: showSceneNums && scNum ? -78 : -50 }}>
+                    <button className="script-block-type-pill" onClick={() => cycleType(block, 1)} title={t(lang, `script_block_${block.type}` as const)}>
                       {block.type.slice(0, 3)}
                     </button>
-                    <button
-                      className="script-block-type-pill"
-                      onClick={() => deleteBlock(block.id)}
-                      title={t(lang, 'action_delete')}
-                      style={{ color: '#b91c1c' }}
-                    >
+                    <button className="script-block-type-pill" onClick={() => deleteBlock(block.id)} title={t(lang, 'action_delete')} style={{ color: '#b91c1c' }}>
                       <Trash2 size={9} />
                     </button>
                   </div>
                   <textarea
-                    ref={(el) => {
-                      inputRefs.current[block.id] = el;
-                    }}
+                    ref={(el) => { inputRefs.current[block.id] = el; }}
                     rows={1}
                     className={`script-input type-${block.type}`}
                     value={block.text}
                     placeholder={t(lang, `script_placeholder_${block.type}` as const)}
-                    onFocus={() => setFocusId(block.id)}
-                    onChange={(e) => updateBlock(block.id, { text: e.target.value })}
+                    onFocus={() => { setFocusId(block.id); setSuggDismissed(false); }}
+                    onChange={(e) => { updateBlock(block.id, { text: e.target.value }); setSuggDismissed(false); setSuggIdx(0); }}
                     onKeyDown={(e) => handleKeyDown(e, block)}
                   />
-                  {suggestions.length > 0 && (
+                  {suggs.length > 0 && (
                     <div className="autocomplete-box">
                       <div style={{ fontSize: 10, color: 'var(--text-dim)', padding: '2px 8px 4px' }}>
-                        {t(lang, 'script_autocompleteHint')}
+                        {t(lang, 'mention_hint')}
                       </div>
-                      {suggestions.map((s) => (
+                      {suggs.map((s, idx) => (
                         <button
-                          key={s}
+                          key={s.id}
                           type="button"
-                          className="autocomplete-item"
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            updateBlock(block.id, { text: s });
-                          }}
+                          className={`autocomplete-item ${idx === suggIdx ? 'highlighted' : ''}`}
+                          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}
+                          onMouseDown={(e) => { e.preventDefault(); applySuggestion(block, s); }}
                         >
-                          {s}
+                          <span style={{ fontWeight: 600 }}>{s.name}</span>
+                          <span className="badge" style={{ fontSize: 9.5 }}>{t(lang, `cat_badge_${s.category}` as const)}</span>
                         </button>
                       ))}
                     </div>
@@ -393,16 +546,7 @@ export function ScreenplayView({
             <button
               type="button"
               onClick={() => insertBlockAfter(project.script[project.script.length - 1]?.id ?? null, 'action')}
-              style={{
-                marginTop: 18,
-                background: 'transparent',
-                border: '1px dashed #cbd5e1',
-                borderRadius: 6,
-                padding: '6px 14px',
-                color: '#64748b',
-                fontFamily: '-apple-system, sans-serif',
-                fontSize: 12,
-              }}
+              style={{ marginTop: 18, background: 'transparent', border: '1px dashed #cbd5e1', borderRadius: 6, padding: '6px 14px', color: '#64748b', fontFamily: '-apple-system, sans-serif', fontSize: 12 }}
             >
               + {t(lang, 'script_block_action')}
             </button>
@@ -410,6 +554,31 @@ export function ScreenplayView({
         </div>
       </div>
 
+      {/* Treatment / Synopsis Modal */}
+      {showTreatment && (
+        <div className="modal-backdrop" onClick={() => setShowTreatment(false)}>
+          <div className="modal-box" style={{ maxWidth: 720 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <strong>{t(lang, 'script_treatment')}</strong>
+              <button className="btn btn-ghost btn-icon" onClick={() => setShowTreatment(false)}><X size={15} /></button>
+            </div>
+            <div className="modal-body">
+              <textarea
+                className="textarea"
+                rows={14}
+                value={project.treatment || ''}
+                onChange={(e) => onChangeMeta({ treatment: e.target.value })}
+                placeholder={t(lang, 'dash_logline')}
+              />
+            </div>
+            <div className="modal-footer">
+              <button className="btn btn-primary" onClick={() => setShowTreatment(false)}>{t(lang, 'action_done')}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Breakdown & Analytics Modal */}
       {showBreakdown && (
         <div className="modal-backdrop" onClick={() => setShowBreakdown(false)}>
           <div className="modal-box" style={{ maxWidth: 600 }} onClick={(e) => e.stopPropagation()}>
@@ -421,15 +590,11 @@ export function ScreenplayView({
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <div className="card">
                   <div className="field-label">{t(lang, 'script_intExt')}</div>
-                  <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--accent)' }}>
-                    {breakdown.intCount} / {breakdown.extCount}
-                  </div>
+                  <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--accent)' }}>{breakdown.intCount} / {breakdown.extCount}</div>
                 </div>
                 <div className="card">
                   <div className="field-label">{t(lang, 'script_dayNight')}</div>
-                  <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--info)' }}>
-                    {breakdown.dayCount} / {breakdown.nightCount}
-                  </div>
+                  <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--info)' }}>{breakdown.dayCount} / {breakdown.nightCount}</div>
                 </div>
               </div>
               <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

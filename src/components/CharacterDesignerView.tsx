@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Pencil, Plus, Save, User } from 'lucide-react';
+import { Pencil, Plus, Save, Search, User } from 'lucide-react';
 import type { CharacterDesign, Language, Project, Sheet } from '../types/project';
 import { t } from '../i18n';
 import { characterSvgToDataUrl, defaultCharacterDesign, renderCharacterSvg } from '../utils/characterSvg';
@@ -77,6 +77,7 @@ export function CharacterDesignerView({
 }: Props) {
   const isTr = lang === 'tr';
   const [sketchOpen, setSketchOpen] = useState(false);
+  const [castSearch, setCastSearch] = useState('');
 
   const characters = useMemo(
     () => project.sheets.filter((s) => s.category === 'character'),
@@ -156,8 +157,14 @@ export function CharacterDesignerView({
           <div className="pane-left-header">
             <strong style={{ fontSize: 12.5 }}>{t(lang, 'sheet_character')} ({characters.length})</strong>
           </div>
+          <div style={{ padding: '8px 8px 4px' }}>
+            <div style={{ position: 'relative' }}>
+              <Search size={12} style={{ position: 'absolute', left: 9, top: 8, color: 'var(--text-dim)' }} />
+              <input className="input" style={{ padding: '4px 8px 4px 26px', fontSize: 12 }} placeholder={t(lang, 'search_cast')} value={castSearch} onChange={(e) => setCastSearch(e.target.value)} />
+            </div>
+          </div>
           <div className="pane-list">
-            {characters.map((c) => (
+            {characters.filter((c) => !castSearch.trim() || c.name.toLowerCase().includes(castSearch.toLowerCase())).map((c) => (
               <button
                 key={c.id}
                 className={`list-row ${active?.id === c.id ? 'active' : ''}`}

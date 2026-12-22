@@ -458,6 +458,79 @@ const en = {
   snap_empty: 'No snapshots saved yet.',
   snap_restored: 'Snapshot restored',
   snap_saved: 'Snapshot saved',
+
+  // v2.1 upgrades
+  langPick_title: 'Choose Your Language',
+  langPick_subtitle: 'You can change this anytime from the top bar.',
+  langPick_continue: 'Continue to Scenario Studio',
+
+  genre_addPlaceholder: 'Add custom genre + Enter',
+  genre_selected: 'Selected Genres',
+
+  convert_bookToScript: 'Book → Screenplay',
+  convert_confirmReplace: 'Convert all book chapters into screenplay scenes? Current script blocks will be replaced.',
+  convert_done: 'Converted book chapters to screenplay scenes',
+
+  board_sections: 'Chapters / Sections',
+  board_allSections: 'All Shots',
+  board_addSection: '+ Section',
+  board_sectionName: 'Section Name',
+  board_fromChapters: 'From Book Chapters',
+  board_playSection: 'Play Section',
+
+  mention_hint: '@ mention · Arrow keys + Tab to insert',
+  usage_title: 'Appearances & Usage',
+  usage_firstSeen: 'First Appearance',
+  usage_total: 'mentions',
+  usage_none: 'Not mentioned yet in script, book or storyboard.',
+  usage_jump: 'Go',
+  usage_detectedInChapter: 'Detected in Chapter',
+
+  search_scenes: 'Search scenes...',
+  search_chapters: 'Search chapters...',
+  search_shots: 'Search shots...',
+  search_graph: 'Find node...',
+  search_beats: 'Search beats...',
+  search_cast: 'Search cast...',
+
+  graph_drawMode: 'Draw',
+  graph_drawPen: 'Pen',
+  graph_drawArrow: 'Arrow',
+  graph_drawBox: 'Box',
+  graph_drawText: 'Note',
+  graph_clearDrawings: 'Clear Drawings',
+  graph_undoDraw: 'Undo Draw',
+
+  script_doubleTabHint: 'Tab×2 → Dialogue · @ / Tab → Entity',
+  script_sceneNumbers: 'Scene #',
+  script_stages: 'Writing Stages',
+  script_treatment: 'Synopsis / Treatment',
+  stage_1_idea: '1. Logline & Idea',
+  stage_2_treatment: '2. Treatment',
+  stage_3_world: '3. Characters & World',
+  stage_4_beats: '4. Beat Sheet',
+  stage_5_script: '5. Draft Script',
+  stage_6_board: '6. Breakdown & Board',
+
+  fmt_font: 'Font',
+  fmt_size: 'Size',
+  fmt_lineHeight: 'Spacing',
+  fmt_underline: 'Underline',
+  fmt_strike: 'Strikethrough',
+  fmt_color: 'Text Color',
+  fmt_highlight: 'Highlight',
+  fmt_alignLeft: 'Align Left',
+  fmt_alignCenter: 'Center',
+  fmt_alignRight: 'Align Right',
+  fmt_alignJustify: 'Justify',
+  fmt_bulletList: 'Bullet List',
+  fmt_numList: 'Numbered List',
+  fmt_sessionWords: 'session',
+
+  dash_continueWriting: 'Continue Writing',
+  dash_castSpotlight: 'Cast Spotlight',
+  dash_storyHealth: 'Story Health & Coverage',
+  dash_boardCoverage: 'Storyboard Coverage',
 };
 
 export type TranslationKey = keyof typeof en;
@@ -918,6 +991,78 @@ const tr: LocaleDict = {
   snap_empty: 'Henüz kayıtlı sürüm yedeği yok.',
   snap_restored: 'Sürüm geri yüklendi',
   snap_saved: 'Sürüm kaydedildi',
+
+  langPick_title: 'Dil Seçiminiz',
+  langPick_subtitle: 'Dilediğiniz zaman üst menüden değiştirebilirsiniz.',
+  langPick_continue: 'Scenario Studio’ya Başla',
+
+  genre_addPlaceholder: 'Özel tür ekle + Enter',
+  genre_selected: 'Seçilen Türler',
+
+  convert_bookToScript: 'Kitaptan Senaryoya',
+  convert_confirmReplace: 'Tüm kitap bölümleri otomatik senaryoya dönüştürülsün mü? Mevcut senaryo blokları değiştirilir.',
+  convert_done: 'Kitap bölümleri senaryoya dönüştürüldü',
+
+  board_sections: 'Bölümler / Kısımlar',
+  board_allSections: 'Tüm Kareler',
+  board_addSection: '+ Bölüm',
+  board_sectionName: 'Bölüm Adı',
+  board_fromChapters: 'Kitap Bölümlerinden',
+  board_playSection: 'Bölümü Oynat',
+
+  mention_hint: '@ etiketle · Yön tuşları + Tab ile seç',
+  usage_title: 'Geçtiği Yerler ve Kullanım',
+  usage_firstSeen: 'İlk Görünme',
+  usage_total: 'geçiş',
+  usage_none: 'Henüz senaryo, kitap veya storyboard içinde geçmiyor.',
+  usage_jump: 'Git',
+  usage_detectedInChapter: 'Bölümde Algılanan Öğeler',
+
+  search_scenes: 'Sahnelerde ara...',
+  search_chapters: 'Bölümlerde ara...',
+  search_shots: 'Planlarda ara...',
+  search_graph: 'Düğüm ara...',
+  search_beats: 'Kartlarda ara...',
+  search_cast: 'Karakterlerde ara...',
+
+  graph_drawMode: 'Çizim',
+  graph_drawPen: 'Kalem',
+  graph_drawArrow: 'Ok',
+  graph_drawBox: 'Kutu',
+  graph_drawText: 'Not',
+  graph_clearDrawings: 'Çizimleri Temizle',
+  graph_undoDraw: 'Çizim Geri Al',
+
+  script_doubleTabHint: 'Tab×2 → Diyalog · @ / Tab → Karakter/Mekan',
+  script_sceneNumbers: 'Sahne #',
+  script_stages: 'Yazım Aşamaları',
+  script_treatment: 'Sinopsis / Tretman',
+  stage_1_idea: '1. Fikir & Logline',
+  stage_2_treatment: '2. Tretman',
+  stage_3_world: '3. Karakter & Dünya',
+  stage_4_beats: '4. Beat Sheet',
+  stage_5_script: '5. Senaryo Yazımı',
+  stage_6_board: '6. Döküm & Storyboard',
+
+  fmt_font: 'Yazı Tipi',
+  fmt_size: 'Boyut',
+  fmt_lineHeight: 'Satır Aralığı',
+  fmt_underline: 'Altı Çizili',
+  fmt_strike: 'Üstü Çizili',
+  fmt_color: 'Metin Rengi',
+  fmt_highlight: 'Vurgu Rengi',
+  fmt_alignLeft: 'Sola Yasla',
+  fmt_alignCenter: 'Ortala',
+  fmt_alignRight: 'Sağa Yasla',
+  fmt_alignJustify: 'İki Yana Yasla',
+  fmt_bulletList: 'Madde İşareti',
+  fmt_numList: 'Numaralı Liste',
+  fmt_sessionWords: 'bu oturum',
+
+  dash_continueWriting: 'Yazmaya Devam Et',
+  dash_castSpotlight: 'Öne Çıkan Karakterler',
+  dash_storyHealth: 'Hikaye Sağlığı ve Kapsama',
+  dash_boardCoverage: 'Storyboard Kapsama',
 };
 
 const de: LocaleDict = {
@@ -1188,6 +1333,14 @@ const de: LocaleDict = {
   export_scnproj: 'Verschlüsseltes Paket (.scnproj)',
   sec_title: 'Projektsicherheit (AES-256)',
   snap_title: 'Snapshots',
+  langPick_title: 'Sprache wählen',
+  langPick_continue: 'Weiter',
+  convert_bookToScript: 'Buch → Drehbuch',
+  board_sections: 'Kapitel / Abschnitte',
+  usage_title: 'Vorkommen & Nutzung',
+  usage_firstSeen: 'Erster Auftritt',
+  script_stages: 'Schreibphasen',
+  dash_continueWriting: 'Weiterschreiben',
 };
 
 const es: LocaleDict = {
@@ -1388,6 +1541,14 @@ const es: LocaleDict = {
   export_scnproj: 'Paquete Cifrado (.scnproj)',
   sec_title: 'Seguridad (AES-256)',
   snap_title: 'Instantáneas',
+  langPick_title: 'Elige tu idioma',
+  langPick_continue: 'Continuar',
+  convert_bookToScript: 'Libro → Guion',
+  board_sections: 'Capítulos / Secciones',
+  usage_title: 'Apariciones y Uso',
+  usage_firstSeen: 'Primera Aparición',
+  script_stages: 'Etapas de Escritura',
+  dash_continueWriting: 'Seguir Escribiendo',
 };
 
 const fr: LocaleDict = {
@@ -1588,6 +1749,14 @@ const fr: LocaleDict = {
   export_scnproj: 'Paquet Chiffré (.scnproj)',
   sec_title: 'Sécurité (AES-256)',
   snap_title: 'Instantanés',
+  langPick_title: 'Choisissez votre langue',
+  langPick_continue: 'Continuer',
+  convert_bookToScript: 'Livre → Scénario',
+  board_sections: 'Chapitres / Sections',
+  usage_title: 'Apparitions & Utilisation',
+  usage_firstSeen: 'Première Apparition',
+  script_stages: 'Étapes d’écriture',
+  dash_continueWriting: 'Continuer à écrire',
 };
 
 export const LOCALES: Record<LanguageCode, LocaleDict> = {

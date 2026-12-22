@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react';
-import { BookOpen, Search, X } from 'lucide-react';
-import type { Language, Sheet, SheetCategory } from '../types/project';
+import { ArrowUpRight, BookOpen, Search, X } from 'lucide-react';
+import type { EntityUsage, Language, Project, SheetCategory } from '../types/project';
 import { t } from '../i18n';
+import { analyzeEntityUsages } from '../utils/entityTracker';
 
 interface Props {
-  sheets: Sheet[];
+  project: Project;
   lang: Language;
   onClose: () => void;
   onOpenSheet: (sheetId: string) => void;
+  onJumpToUsage: (usage: EntityUsage) => void;
 }
 
 const CAT_COLORS: Record<SheetCategory, string> = {
@@ -18,13 +20,13 @@ const CAT_COLORS: Record<SheetCategory, string> = {
   lore: '#f97316',
 };
 
-export function QuickReferenceDrawer({ sheets, lang, onClose, onOpenSheet }: Props) {
+export function QuickReferenceDrawer({ project, lang, onClose, onOpenSheet, onJumpToUsage }: Props) {
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState<'all' | SheetCategory>('all');
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return sheets.filter((s) => {
+    return project.sheets.filter((s) => {
       if (cat !== 'all' && s.category !== cat) return false;
       if (!q) return true;
       return (
@@ -34,7 +36,7 @@ export function QuickReferenceDrawer({ sheets, lang, onClose, onOpenSheet }: Pro
         s.tags.some((tg) => tg.toLowerCase().includes(q))
       );
     });
-  }, [sheets, query, cat]);
+  }, [project.sheets, query, cat]);
 
   return (
     <aside className="ref-drawer">
@@ -71,46 +73,49 @@ export function QuickReferenceDrawer({ sheets, lang, onClose, onOpenSheet }: Pro
         {filtered.length === 0 ? (
           <div style={{ color: 'var(--text-dim)', padding: 12, textAlign: 'center' }}>{t(lang, 'ref_empty')}</div>
         ) : (
-          filtered.map((s) => (
-            <div
-              key={s.id}
-              onClick={() => onOpenSheet(s.id)}
-              style={{
-                background: 'var(--bg-panel)',
-                border: '1px solid var(--border)',
-                borderLeft: `3px solid ${s.color || CAT_COLORS[s.category]}`,
-                borderRadius: 7,
-                padding: '9px 10px',
-                cursor: 'pointer',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                <strong style={{ fontSize: 13 }}>{s.name}</strong>
-                <span className="badge" style={{ fontSize: 9.5 }}>
-                  {t(lang, `cat_badge_${s.category}` as const)}
-                </span>
-              </div>
-              {s.subtitle && (
-                <div style={{ fontSize: 11.5, color: 'var(--accent)', marginTop: 2 }}>{s.subtitle}</div>
-              )}
-              {s.summary && (
-                <div
-                  style={{
-                    fontSize: 11.5,
-                    color: 'var(--text-muted)',
-                    marginTop: 5,
-                    lineHeight: 1.4,
-                    display: '-webkit-box',
-                    WebkitLineClamp: 3,
-                    WebkitBoxOrient: 'vertical',
-                    overflow: 'hidden',
-                  }}
-                >
-                  {s.summary}
+          filtered.map((s) => {
+            const report = analyzeEntityUsages(project, s);
+            return (
+              <div
+                key={s.id}
+                onClick={() => onOpenSheet(s.id)}
+                style={{
+                  background: 'var(--bg-panel)',
+                  border: '1px solid var(--border)',
+                  borderLeft: `3px solid ${s.color || CAT_COLORS[s.category]}`,
+                  borderRadius: 7,
+                  padding: '9px 10px',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                  <strong style={{ fontSize: 13 }}>{s.name}</strong>
+                  <span className="badge" style={{ fontSize: 9.5 }}>{t(lang, `cat_badge_${s.category}` as const)}</span>
                 </div>
-              )}
-            </div>
-          ))
+                {s.subtitle && <div style={{ fontSize: 11.5, color: 'var(--accent)' }}>{s.subtitle}</div>}
+                {s.summary && (
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.4, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                    {s.summary}
+                  </div>
+                )}
+                {report.firstAppearance && (
+                  <button
+                    className="btn btn-sm btn-ghost"
+                    style={{ padding: '3px 6px', fontSize: 10.5, color: 'var(--info)', alignSelf: 'flex-start', marginTop: 2 }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onJumpToUsage(report.firstAppearance!);
+                    }}
+                  >
+                    <ArrowUpRight size={11} /> {t(lang, 'usage_firstSeen')}: {report.firstAppearance.title.slice(0, 22)} ({report.totalCount})
+                  </button>
+                )}
+              </div>
+            );
+          })
         )}
       </div>
     </aside>
