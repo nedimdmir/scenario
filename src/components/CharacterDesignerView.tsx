@@ -201,7 +201,7 @@ export function CharacterDesignerView({
               >
                 <div style={{ width: 32, height: 32, borderRadius: '50%', overflow: 'hidden', background: 'var(--bg-panel)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                   {c.image ? (
-                    <img src={c.image} alt={c.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <img src={c.image} alt={c.name} style={{ width: '100%', height: '100%', objectFit: 'contain', background: 'rgba(0,0,0,0.14)' }} />
                   ) : (
                     <User size={15} />
                   )}

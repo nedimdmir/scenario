@@ -28,11 +28,13 @@ import type { Chapter, ChapterStatus, Language, Project, Sheet } from '../types/
 import { t } from '../i18n';
 import { countWords } from '../utils/exporters';
 import {
+  findEntityAtOffset,
   findEntityMatch,
   findEntitySuggestions,
   markdownToRichHtml,
   stripHtml,
 } from '../utils/entityTracker';
+import { EntityHoverCard, useEntityHover } from './EntityHoverCard';
 
 interface Props {
   project: Project;
@@ -87,6 +89,7 @@ export function NovelView({
 
   const editorRef = useRef<HTMLDivElement | null>(null);
   const loadedChapterRef = useRef<string | null>(null);
+  const { hovered, showHover, scheduleClose, cancelClose, clearHover } = useEntityHover();
 
   const novelStyle = project.novelStyle ?? {
     fontFamily: 'Georgia, serif',
@@ -255,7 +258,7 @@ export function NovelView({
           .replace(/&/g, '&amp;')
           .replace(/</g, '&lt;')
           .replace(/>/g, '&gt;');
-        const html = `<span style="color: ${fg}; background-color: ${palette.bg}; font-weight: 600; padding: 1px 5px; border-radius: 4px">${safeName}</span>&#8203;&nbsp;`;
+        const html = `<span data-sheet-id="${sheet.id}" style="color: ${fg}; background-color: ${palette.bg}; font-weight: 600; padding: 1px 5px; border-radius: 4px">${safeName}</span>&#8203;&nbsp;`;
         document.execCommand('insertHTML', false, html);
         syncHtml();
       }
@@ -264,6 +267,46 @@ export function NovelView({
     }
     setMentionQuery(null);
     setMentionRange(null);
+  };
+
+  const handleEditorMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const targetEl = e.target as HTMLElement | null;
+    const mentionEl = targetEl?.closest?.('[data-sheet-id]') as HTMLElement | null;
+    if (mentionEl) {
+      const sid = mentionEl.getAttribute('data-sheet-id');
+      const matched = sid ? project.sheets.find((s) => s.id === sid) : undefined;
+      if (matched) {
+        showHover(matched, e.clientX, e.clientY);
+        return;
+      }
+    }
+    const doc = document as Document & {
+      caretRangeFromPoint?: (x: number, y: number) => Range | null;
+      caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+    };
+    let node: Node | null = null;
+    let offset = 0;
+    if (doc.caretRangeFromPoint) {
+      const range = doc.caretRangeFromPoint(e.clientX, e.clientY);
+      if (range) {
+        node = range.startContainer;
+        offset = range.startOffset;
+      }
+    } else if (doc.caretPositionFromPoint) {
+      const pos = doc.caretPositionFromPoint(e.clientX, e.clientY);
+      if (pos) {
+        node = pos.offsetNode;
+        offset = pos.offset;
+      }
+    }
+    if (node && node.nodeType === Node.TEXT_NODE && editorRef.current?.contains(node)) {
+      const matched = findEntityAtOffset(project.sheets, node.nodeValue || '', offset);
+      if (matched) {
+        showHover(matched, e.clientX, e.clientY);
+        return;
+      }
+    }
+    scheduleClose();
   };
 
   const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -481,6 +524,8 @@ export function NovelView({
               }
             }}
             onKeyDown={handleEditorKeyDown}
+            onMouseMove={handleEditorMouseMove}
+            onMouseLeave={scheduleClose}
             onBlur={() => {
               syncHtml();
               setTimeout(() => setMentionQuery(null), 150);
@@ -522,7 +567,9 @@ export function NovelView({
                 key={s.id}
                 className="badge"
                 style={{ cursor: 'pointer', padding: '4px 9px', borderColor: s.color || 'var(--border)' }}
-                onClick={() => onOpenSheet(s.id)}
+                onMouseEnter={(e) => showHover(s, e.clientX, e.clientY)}
+                onMouseLeave={scheduleClose}
+                onClick={() => { clearHover(); onOpenSheet(s.id); }}
               >
                 <span style={{ color: s.color || 'var(--accent)' }}>●</span> {s.name}
               </button>
@@ -629,6 +676,19 @@ export function NovelView({
 
         {editorBody}
       </div>
+      {hovered && (
+        <EntityHoverCard
+          sheet={hovered.sheet}
+          anchor={hovered.anchor}
+          lang={lang}
+          onMouseEnter={cancelClose}
+          onMouseLeave={scheduleClose}
+          onOpenSheet={(id) => {
+            clearHover();
+            onOpenSheet(id);
+          }}
+        />
+      )}
     </div>
   );
 }

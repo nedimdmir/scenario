@@ -19,7 +19,8 @@ import {
 import type { Language, NavSection, Project, ScriptBlock, ScriptBlockType, Sheet } from '../types/project';
 import { t } from '../i18n';
 import { estimateScriptPages } from '../utils/exporters';
-import { findEntitySuggestions } from '../utils/entityTracker';
+import { findEntitiesInText, findEntitySuggestions } from '../utils/entityTracker';
+import { EntityHoverCard, useEntityHover } from './EntityHoverCard';
 
 interface Props {
   project: Project;
@@ -29,6 +30,7 @@ interface Props {
   onChangeScript: (blocks: ScriptBlock[]) => void;
   onChangeMeta: (patch: Partial<Project>) => void;
   onNavigate: (sec: NavSection) => void;
+  onOpenSheet: (sheetId: string) => void;
   onSyncStoryboard: () => void;
   onConvertFromBook: () => void;
   onImportFountain: () => void;
@@ -74,6 +76,7 @@ export function ScreenplayView({
   onChangeScript,
   onChangeMeta,
   onNavigate,
+  onOpenSheet,
   onSyncStoryboard,
   onConvertFromBook,
   onImportFountain,
@@ -94,6 +97,7 @@ export function ScreenplayView({
 
   const inputRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const lastTabRef = useRef<{ time: number; blockId: string }>({ time: 0, blockId: '' });
+  const { hovered, showHover, scheduleClose, cancelClose, clearHover } = useEntityHover();
 
   const scenes = useMemo(
     () =>
@@ -505,6 +509,9 @@ export function ScreenplayView({
                     (s) => s.category === 'character' && s.name.toLocaleUpperCase(lang === 'tr' ? 'tr-TR' : 'en-US') === block.text.trim().toLocaleUpperCase(lang === 'tr' ? 'tr-TR' : 'en-US')
                   )
                 : undefined;
+              const blockEntities = findEntitiesInText(project.sheets, block.text).filter(
+                (s) => s.id !== matchedChar?.id
+              );
 
               return (
                 <div key={block.id} className={`script-block-row ${isFocused ? 'focused' : ''}`}>
@@ -515,6 +522,8 @@ export function ScreenplayView({
                   )}
                   {matchedChar && (
                     <span
+                      onMouseEnter={(e) => showHover(matchedChar, e.clientX, e.clientY)}
+                      onMouseLeave={scheduleClose}
                       style={{
                         position: 'absolute',
                         left: '31%',
@@ -523,6 +532,7 @@ export function ScreenplayView({
                         height: 8,
                         borderRadius: '50%',
                         background: matchedChar.color || '#b45309',
+                        cursor: 'pointer',
                       }}
                     />
                   )}
@@ -542,9 +552,28 @@ export function ScreenplayView({
                     value={block.text}
                     placeholder={t(lang, `script_placeholder_${block.type}` as const)}
                     onFocus={() => { setFocusId(block.id); setSuggDismissed(false); }}
+                    onMouseEnter={(e) => { if (matchedChar) showHover(matchedChar, e.clientX, e.clientY); }}
+                    onMouseLeave={() => { if (matchedChar) scheduleClose(); }}
                     onChange={(e) => { updateBlock(block.id, { text: e.target.value }); setSuggDismissed(false); setSuggIdx(0); }}
                     onKeyDown={(e) => handleKeyDown(e, block)}
                   />
+                  {blockEntities.length > 0 && (
+                    <div className="script-entity-chips">
+                      {blockEntities.map((ent) => (
+                        <button
+                          key={ent.id}
+                          type="button"
+                          className="script-entity-chip"
+                          onMouseEnter={(e) => showHover(ent, e.clientX, e.clientY)}
+                          onMouseLeave={scheduleClose}
+                          onClick={() => { clearHover(); onOpenSheet(ent.id); }}
+                        >
+                          <span style={{ width: 6, height: 6, borderRadius: '50%', background: ent.color || '#f5b44b' }} />
+                          {ent.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {suggs.length > 0 && (
                     <div className="autocomplete-box">
                       <div style={{ fontSize: 10, color: 'var(--text-dim)', padding: '2px 8px 4px' }}>
@@ -643,6 +672,19 @@ export function ScreenplayView({
             </div>
           </div>
         </div>
+      )}
+      {hovered && (
+        <EntityHoverCard
+          sheet={hovered.sheet}
+          anchor={hovered.anchor}
+          lang={lang}
+          onMouseEnter={cancelClose}
+          onMouseLeave={scheduleClose}
+          onOpenSheet={(id) => {
+            clearHover();
+            onOpenSheet(id);
+          }}
+        />
       )}
     </div>
   );

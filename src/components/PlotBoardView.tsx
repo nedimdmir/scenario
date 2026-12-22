@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  GripVertical,
   Kanban,
   Plus,
   Search,
@@ -31,6 +32,67 @@ export function PlotBoardView({
   const [tplId, setTplId] = useState('');
   const [pendingTplId, setPendingTplId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [dragBeatId, setDragBeatId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<
+    | { kind: 'act'; act: 1 | 2 | 3 }
+    | { kind: 'beat'; beatId: string }
+    | { kind: 'cell'; plotlineId: string; act: 1 | 2 | 3 }
+    | null
+  >(null);
+
+  const moveBeat = (
+    dragId: string,
+    opts: { act: 1 | 2 | 3; plotlineId?: string; beforeBeatId?: string }
+  ) => {
+    const dragged = project.beats.find((b) => b.id === dragId);
+    if (!dragged) return;
+    if (opts.beforeBeatId === dragId) return;
+    const plColor = opts.plotlineId
+      ? project.plotlines.find((p) => p.id === opts.plotlineId)?.color
+      : undefined;
+    const updated: BeatCard = {
+      ...dragged,
+      act: opts.act,
+      plotlineId: opts.plotlineId !== undefined ? opts.plotlineId : dragged.plotlineId,
+      color: plColor || dragged.color,
+    };
+    const rest = project.beats.filter((b) => b.id !== dragId);
+    let insertIdx = rest.length;
+    if (opts.beforeBeatId) {
+      const idx = rest.findIndex((b) => b.id === opts.beforeBeatId);
+      if (idx >= 0) insertIdx = idx;
+    } else {
+      for (let i = rest.length - 1; i >= 0; i--) {
+        if (rest[i].act === opts.act) {
+          insertIdx = i + 1;
+          break;
+        }
+      }
+    }
+    rest.splice(insertIdx, 0, updated);
+    const counters: Record<number, number> = { 1: 0, 2: 0, 3: 0 };
+    const reordered = rest.map((b) => ({
+      ...b,
+      order: ++counters[b.act],
+    }));
+    onChangeBeats(reordered);
+  };
+
+  const handleCardDragStart = (e: React.DragEvent, beatId: string) => {
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') {
+      e.preventDefault();
+      return;
+    }
+    setDragBeatId(beatId);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', beatId);
+  };
+
+  const clearDrag = () => {
+    setDragBeatId(null);
+    setDropTarget(null);
+  };
 
   const addBeat = (act: 1 | 2 | 3, plotlineId?: string) => {
     const pl = project.plotlines.find((p) => p.id === plotlineId) ?? project.plotlines[0];
@@ -169,6 +231,7 @@ export function PlotBoardView({
             />
           </div>
         ))}
+        <span style={{ marginLeft: 'auto', fontSize: 11.5, color: 'var(--text-dim)' }}>{t(lang, 'plot_dragHint')}</span>
       </div>
 
       <div className="scroll-area">
@@ -176,8 +239,29 @@ export function PlotBoardView({
           <div className="plot-columns">
             {ACTS.map((act) => {
               const items = visibleBeats.filter((b) => b.act === act);
+              const isActOver = dropTarget?.kind === 'act' && dropTarget.act === act;
               return (
-                <div key={act} className="plot-col">
+                <div
+                  key={act}
+                  className={`plot-col ${isActOver ? 'drop-over' : ''}`}
+                  onDragOver={(e) => {
+                    if (!dragBeatId) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dropTarget?.kind !== 'act' || dropTarget.act !== act) {
+                      setDropTarget({ kind: 'act', act });
+                    }
+                  }}
+                  onDragLeave={(e) => {
+                    if (e.currentTarget === e.target) setDropTarget(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const id = dragBeatId || e.dataTransfer.getData('text/plain');
+                    if (id) moveBeat(id, { act });
+                    clearDrag();
+                  }}
+                >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '2px 4px 6px' }}>
                     <strong style={{ fontSize: 13 }}>{t(lang, `plot_act${act}` as const)}</strong>
                     <button className="btn btn-sm btn-ghost" onClick={() => addBeat(act)}>
@@ -186,9 +270,35 @@ export function PlotBoardView({
                   </div>
                   {items.map((b) => {
                     const pl = project.plotlines.find((p) => p.id === b.plotlineId);
+                    const isDragging = dragBeatId === b.id;
+                    const isDropBefore = dropTarget?.kind === 'beat' && dropTarget.beatId === b.id && dragBeatId !== b.id;
                     return (
-                      <div key={b.id} className="beat-card" style={{ borderLeftColor: pl?.color || b.color }}>
-                        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      <div
+                        key={b.id}
+                        draggable
+                        onDragStart={(e) => handleCardDragStart(e, b.id)}
+                        onDragEnd={clearDrag}
+                        onDragOver={(e) => {
+                          if (!dragBeatId || dragBeatId === b.id) return;
+                          e.preventDefault();
+                          e.stopPropagation();
+                          e.dataTransfer.dropEffect = 'move';
+                          if (dropTarget?.kind !== 'beat' || dropTarget.beatId !== b.id) {
+                            setDropTarget({ kind: 'beat', beatId: b.id });
+                          }
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          const id = dragBeatId || e.dataTransfer.getData('text/plain');
+                          if (id) moveBeat(id, { act, beforeBeatId: b.id });
+                          clearDrag();
+                        }}
+                        className={`beat-card ${isDragging ? 'dragging' : ''} ${isDropBefore ? 'drop-before' : ''}`}
+                        style={{ borderLeftColor: pl?.color || b.color, cursor: 'grab' }}
+                      >
+                        <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+                          <span style={{ color: 'var(--text-dim)', display: 'flex', flexShrink: 0, cursor: 'grab' }}><GripVertical size={13} /></span>
                           <input
                             className="input"
                             style={{ fontWeight: 600, padding: '4px 6px', fontSize: 12.5 }}
@@ -286,17 +396,40 @@ export function PlotBoardView({
                     </td>
                     {ACTS.map((a) => {
                       const cellBeats = project.beats.filter((b) => b.plotlineId === pl.id && b.act === a);
+                      const isCellOver = dropTarget?.kind === 'cell' && dropTarget.plotlineId === pl.id && dropTarget.act === a;
                       return (
-                        <td key={a}>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <td
+                          key={a}
+                          className={isCellOver ? 'matrix-cell-over' : undefined}
+                          onDragOver={(e) => {
+                            if (!dragBeatId) return;
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = 'move';
+                            if (dropTarget?.kind !== 'cell' || dropTarget.plotlineId !== pl.id || dropTarget.act !== a) {
+                              setDropTarget({ kind: 'cell', plotlineId: pl.id, act: a });
+                            }
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            const id = dragBeatId || e.dataTransfer.getData('text/plain');
+                            if (id) moveBeat(id, { act: a, plotlineId: pl.id });
+                            clearDrag();
+                          }}
+                        >
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minHeight: 42 }}>
                             {cellBeats.map((b) => (
                               <div
                                 key={b.id}
+                                draggable
+                                onDragStart={(e) => handleCardDragStart(e, b.id)}
+                                onDragEnd={clearDrag}
                                 style={{
                                   background: 'var(--bg-elev)',
                                   border: `1px solid ${pl.color}55`,
                                   borderRadius: 6,
                                   padding: '6px 8px',
+                                  cursor: 'grab',
+                                  opacity: dragBeatId === b.id ? 0.45 : 1,
                                 }}
                               >
                                 <div style={{ fontWeight: 600, fontSize: 12 }}>{b.title}</div>

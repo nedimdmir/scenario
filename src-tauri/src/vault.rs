@@ -32,6 +32,8 @@ pub struct ProjectSummary {
     pub project_type: String,
     pub logline: String,
     pub cover_image: Option<String>,
+    #[serde(default)]
+    pub external_path: Option<String>,
     pub is_locked: bool,
     pub updated_at: String,
     pub created_at: String,
@@ -184,6 +186,7 @@ pub fn extract_summary(
     value: &Value,
     is_locked: bool,
     existing_created_at: Option<&str>,
+    external_path: Option<String>,
 ) -> ProjectSummary {
     let id = value
         .get("id")
@@ -273,6 +276,7 @@ pub fn extract_summary(
         project_type,
         logline,
         cover_image,
+        external_path,
         is_locked,
         updated_at,
         created_at,
@@ -340,26 +344,55 @@ pub fn remove_summary(dir: &Path, id: &str) -> Result<(), String> {
     save_index(dir, &items)
 }
 
+pub fn save_project_entry_ext(
+    dir: &Path,
+    id: &str,
+    project_json: &str,
+    password: Option<&str>,
+    external_override: Option<Option<String>>,
+) -> Result<ProjectSummary, String> {
+    let value: Value =
+        serde_json::from_str(project_json).map_err(|e| format!("INVALID_JSON: {e}"))?;
+    let fp = project_file_path(dir, id)?;
+    let sealed = seal_project(project_json.as_bytes(), password)?;
+    fs::write(&fp, &sealed).map_err(|e| format!("WRITE_ERROR: {e}"))?;
+
+    let existing = load_index(dir).into_iter().find(|i| i.id == id);
+    let existing_created = existing.as_ref().map(|i| i.created_at.clone());
+    let is_explicit_external = external_override.is_some();
+    let effective_external = match external_override {
+        Some(ov) => ov,
+        None => existing.and_then(|i| i.external_path),
+    };
+
+    if let Some(ref ext_path_str) = effective_external {
+        let ext_path = PathBuf::from(ext_path_str);
+        if is_explicit_external {
+            fs::write(&ext_path, &sealed).map_err(|e| format!("EXTERNAL_WRITE_ERROR: {e}"))?;
+        } else if ext_path.parent().map(|p| p.exists()).unwrap_or(false) {
+            // Keep linked custom location synced without failing default vault saves if drive is unplugged.
+            let _ = fs::write(&ext_path, &sealed);
+        }
+    }
+
+    let is_locked = password.map(|s| !s.is_empty()).unwrap_or(false);
+    let summary = extract_summary(
+        &value,
+        is_locked,
+        existing_created.as_deref(),
+        effective_external,
+    );
+    upsert_summary(dir, summary.clone())?;
+    Ok(summary)
+}
+
 pub fn save_project_entry(
     dir: &Path,
     id: &str,
     project_json: &str,
     password: Option<&str>,
 ) -> Result<ProjectSummary, String> {
-    let value: Value =
-        serde_json::from_str(project_json).map_err(|e| format!("INVALID_JSON: {e}"))?;
-    let fp = project_file_path(dir, id)?;
-    let sealed = seal_project(project_json.as_bytes(), password)?;
-    fs::write(&fp, sealed).map_err(|e| format!("WRITE_ERROR: {e}"))?;
-
-    let existing_created = load_index(dir)
-        .into_iter()
-        .find(|i| i.id == id)
-        .map(|i| i.created_at);
-    let is_locked = password.map(|s| !s.is_empty()).unwrap_or(false);
-    let summary = extract_summary(&value, is_locked, existing_created.as_deref());
-    upsert_summary(dir, summary.clone())?;
-    Ok(summary)
+    save_project_entry_ext(dir, id, project_json, password, None)
 }
 
 #[cfg(test)]
@@ -451,5 +484,39 @@ mod tests {
         assert!(!legacy_index_path(&dir).exists());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn external_path_mirrors_sealed_project() {
+        let base = std::env::temp_dir().join(format!(
+            "scn_vault_ext_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let vault_d = base.join("vault");
+        let custom_dir = base.join("custom");
+        fs::create_dir_all(&vault_d).unwrap();
+        fs::create_dir_all(&custom_dir).unwrap();
+        let custom_file = custom_dir.join("my-story.scnproj");
+        let custom_str = custom_file.to_string_lossy().to_string();
+
+        let v1 = r#"{"id":"p_ext","title":"Draft One","script":[],"chapters":[],"sheets":[],"storyboard":[]}"#;
+        let s1 = save_project_entry_ext(&vault_d, "p_ext", v1, None, Some(Some(custom_str.clone())))
+            .expect("explicit custom save should succeed");
+        assert_eq!(s1.external_path.as_deref(), Some(custom_str.as_str()));
+        assert!(custom_file.exists());
+        let opened_v1 = open_sealed_project(&fs::read(&custom_file).unwrap(), None).unwrap();
+        assert!(opened_v1.contains("Draft One"));
+
+        // Subsequent regular vault save must preserve external_path and mirror updated content
+        let v2 = r#"{"id":"p_ext","title":"Draft Two","script":[],"chapters":[],"sheets":[],"storyboard":[]}"#;
+        let s2 = save_project_entry(&vault_d, "p_ext", v2, None).expect("regular save should succeed");
+        assert_eq!(s2.external_path.as_deref(), Some(custom_str.as_str()));
+        let opened_v2 = open_sealed_project(&fs::read(&custom_file).unwrap(), None).unwrap();
+        assert!(opened_v2.contains("Draft Two"));
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

@@ -97,6 +97,11 @@ export function sanitizeRichHtml(html: string): string {
     const alignM = rawAttrs.match(/\balign\s*=\s*(?:"(left|center|right|justify)"|'(left|center|right|justify)')/i);
     if (alignM) safeAttrs.push(`align="${(alignM[1] ?? alignM[2] ?? '').toLowerCase()}"`);
 
+    if (tag === 'span') {
+      const sheetIdM = rawAttrs.match(/\bdata-sheet-id\s*=\s*(?:"([a-zA-Z0-9_-]+)"|'([a-zA-Z0-9_-]+)')/i);
+      if (sheetIdM) safeAttrs.push(`data-sheet-id="${sheetIdM[1] ?? sheetIdM[2]}"`);
+    }
+
     const selfClose = tag === 'br' || tag === 'hr' ? ' /' : '';
     const attrStr = safeAttrs.length > 0 ? ' ' + safeAttrs.join(' ') : '';
     return `<${tag}${attrStr}${selfClose}>`;
@@ -167,6 +172,74 @@ export function findEntityMatch(text: string, tokens: string[]): string | null {
     if (lower.includes(tok)) return tok;
   }
   return null;
+}
+
+const WORD_CHAR_RE = /[A-Za-z0-9ÇĞİÖŞÜçğıöşüÄÖÜäöüßÑñÉÈÀéèà]/;
+
+function isBoundaryMatch(lower: string, idx: number, len: number): boolean {
+  const before = idx > 0 ? lower[idx - 1] : '';
+  const after = idx + len < lower.length ? lower[idx + len] : '';
+  return !WORD_CHAR_RE.test(before) && !WORD_CHAR_RE.test(after);
+}
+
+const CAT_PRIORITY: Record<Sheet['category'], number> = {
+  character: 0,
+  item: 1,
+  location: 2,
+  world: 3,
+  lore: 4,
+};
+
+export function findEntitiesInText(sheets: Sheet[], text: string): Sheet[] {
+  if (!text || !text.trim()) return [];
+  const lower = normalizeForMatch(text);
+  const found: Sheet[] = [];
+  for (const sheet of sheets) {
+    const tokens = getEntityTokens(sheet);
+    for (const tok of tokens) {
+      let from = 0;
+      let hit = false;
+      while (from <= lower.length - tok.length) {
+        const idx = lower.indexOf(tok, from);
+        if (idx < 0) break;
+        if (isBoundaryMatch(lower, idx, tok.length)) {
+          hit = true;
+          break;
+        }
+        from = idx + 1;
+      }
+      if (hit) {
+        found.push(sheet);
+        break;
+      }
+    }
+  }
+  return found.sort((a, b) => CAT_PRIORITY[a.category] - CAT_PRIORITY[b.category]);
+}
+
+export function findEntityAtOffset(sheets: Sheet[], text: string, offset: number): Sheet | null {
+  if (!text || offset < 0 || offset > text.length) return null;
+  const lower = normalizeForMatch(text);
+  let best: { sheet: Sheet; len: number; prio: number } | null = null;
+  for (const sheet of sheets) {
+    const tokens = getEntityTokens(sheet);
+    for (const tok of tokens) {
+      let from = 0;
+      while (from <= lower.length - tok.length) {
+        const idx = lower.indexOf(tok, from);
+        if (idx < 0) break;
+        if (offset >= idx && offset <= idx + tok.length && isBoundaryMatch(lower, idx, tok.length)) {
+          const prio = CAT_PRIORITY[sheet.category];
+          if (!best || tok.length > best.len || (tok.length === best.len && prio < best.prio)) {
+            best = { sheet, len: tok.length, prio };
+          }
+          break;
+        }
+        from = idx + 1;
+      }
+    }
+  }
+  return best?.sheet ?? null;
 }
 
 export function analyzeEntityUsages(project: Project, sheet: Sheet): EntityReport {

@@ -180,6 +180,33 @@ export async function vaultSaveProject(project: Project, password?: string | nul
   return toSummary(entry);
 }
 
+export async function vaultSaveToCustomPath(
+  project: Project,
+  password?: string | null,
+  defaultName?: string
+): Promise<{ canceled: boolean; filePath: string | null; summary: ProjectSummary | null }> {
+  const cleanPw = password && password.length > 0 ? password : null;
+  const fileName = defaultName || `${slugifyFilename(project.title)}.scnproj`;
+  if (isTauri()) {
+    return invoke('vault_save_to_custom_path', {
+      id: project.id,
+      projectJson: JSON.stringify(project),
+      password: cleanPw,
+      defaultName: fileName,
+    });
+  }
+  const summary = await vaultSaveProject(project, cleanPw);
+  downloadBlob(new Blob([JSON.stringify(project)], { type: 'application/octet-stream' }), fileName);
+  return { canceled: false, filePath: fileName, summary: { ...summary, externalPath: fileName } };
+}
+
+export async function vaultClearExternalPath(id: string): Promise<ProjectSummary | null> {
+  if (isTauri()) {
+    return invoke<ProjectSummary>('vault_clear_external_path', { id });
+  }
+  return null;
+}
+
 export async function vaultSetPassword(
   id: string,
   currentPassword: string | null,

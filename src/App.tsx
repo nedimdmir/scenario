@@ -56,6 +56,7 @@ import {
   saveTheme,
   saveUiLanguage,
   slugifyFilename,
+  vaultClearExternalPath,
   vaultCreateProject,
   vaultDeleteProject,
   vaultDuplicateProject,
@@ -64,6 +65,7 @@ import {
   vaultListProjects,
   vaultOpenProject,
   vaultSaveProject,
+  vaultSaveToCustomPath,
   vaultSetPassword,
 } from './utils/storage';
 import { ProjectHub } from './components/ProjectHub';
@@ -87,6 +89,8 @@ export default function App() {
   const [project, setProject] = useState<Project | null>(null);
   const [activePw, setActivePw] = useState<string | null>(null);
   const [activeLocked, setActiveLocked] = useState(false);
+  const [activeExternalPath, setActiveExternalPath] = useState<string | null>(null);
+  const [saveMenuOpen, setSaveMenuOpen] = useState(false);
 
   const [uiLang, setUiLang] = useState<Language>(() => (loadUiLanguage() as Language) || 'tr');
   const [theme, setTheme] = useState<'dark' | 'light'>(() => loadTheme());
@@ -149,6 +153,7 @@ export default function App() {
       const summary = await vaultSaveProject(proj, pw);
       setDirty(false);
       setActiveLocked(summary.isLocked);
+      setActiveExternalPath(summary.externalPath ?? null);
       refreshHub();
       notify(t(proj.language || uiLang, 'action_saved'));
     } catch (err) {
@@ -187,12 +192,46 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [view, handleSave]);
 
+  const handleSaveToCustomPath = useCallback(async () => {
+    if (!project) return;
+    try {
+      const res = await vaultSaveToCustomPath(
+        project,
+        activePw,
+        `${slugifyFilename(project.title)}.scnproj`
+      );
+      if (res.canceled || !res.summary) return;
+      setDirty(false);
+      setActiveLocked(res.summary.isLocked);
+      setActiveExternalPath(res.summary.externalPath ?? res.filePath ?? null);
+      refreshHub();
+      notify(`${t(lang, 'action_saved')} — ${res.filePath}`);
+    } catch (err) {
+      notify(String(err));
+    }
+  }, [project, activePw, lang, refreshHub, notify]);
+
+  const handleClearExternalPath = useCallback(async () => {
+    if (!project) return;
+    try {
+      await vaultClearExternalPath(project.id);
+      setActiveExternalPath(null);
+      refreshHub();
+      notify(t(lang, 'save_defaultVault'));
+    } catch (err) {
+      notify(String(err));
+    }
+  }, [project, lang, refreshHub, notify]);
+
   useEffect(() => {
-    if (!exportOpen) return;
-    const close = () => setExportOpen(false);
+    if (!exportOpen && !saveMenuOpen) return;
+    const close = () => {
+      setExportOpen(false);
+      setSaveMenuOpen(false);
+    };
     window.addEventListener('click', close);
     return () => window.removeEventListener('click', close);
-  }, [exportOpen]);
+  }, [exportOpen, saveMenuOpen]);
 
   const openProjectFromHub = async (summary: ProjectSummary, password?: string): Promise<string | null> => {
     try {
@@ -200,6 +239,7 @@ export default function App() {
       setProject(loaded);
       setActivePw(password || null);
       setActiveLocked(summary.isLocked);
+      setActiveExternalPath(summary.externalPath ?? null);
       setDirty(false);
       setSelectedSheetId(null);
       setSection(loaded.type === 'screenplay' ? 'screenplay' : loaded.type === 'novel' ? 'novel' : 'dashboard');
@@ -210,12 +250,24 @@ export default function App() {
     }
   };
 
-  const createProjectFromWizard = async (p: Project, pw: string | null) => {
+  const createProjectFromWizard = async (p: Project, pw: string | null, chooseCustomPath?: boolean) => {
     const summary = await vaultCreateProject(p, pw);
+    let extPath: string | null = summary.externalPath ?? null;
+    if (chooseCustomPath) {
+      try {
+        const res = await vaultSaveToCustomPath(p, pw, `${slugifyFilename(p.title)}.scnproj`);
+        if (!res.canceled && res.summary) {
+          extPath = res.summary.externalPath ?? res.filePath ?? null;
+        }
+      } catch (err) {
+        notify(String(err));
+      }
+    }
     await refreshHub();
     setProject(p);
     setActivePw(pw);
     setActiveLocked(summary.isLocked);
+    setActiveExternalPath(extPath);
     setDirty(false);
     setWizardOpen(false);
     setSelectedSheetId(null);
@@ -236,6 +288,7 @@ export default function App() {
     setProject(null);
     setActivePw(null);
     setActiveLocked(false);
+    setActiveExternalPath(null);
     setDirty(false);
     setRefOpen(false);
     await refreshHub();
@@ -506,8 +559,9 @@ export default function App() {
   };
 
   const openSheet = (sheetId: string) => {
+    const target = project?.sheets.find((s) => s.id === sheetId);
     setSelectedSheetId(sheetId);
-    setSection('sheets');
+    setSection(target?.category === 'character' ? 'characters' : 'sheets');
   };
 
   const designCharacter = (sheetId: string) => {
@@ -606,9 +660,44 @@ export default function App() {
           <button className="btn btn-sm btn-ghost" onClick={() => setPaletteOpen(true)} title="Ctrl+K">
             <Search size={13} /> <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>⌘K</span>
           </button>
-          <button className="btn btn-sm btn-primary" onClick={() => handleSave()}>
-            <Save size={14} /> {t(lang, 'action_save')}
-          </button>
+          <div className="dropdown" style={{ display: 'inline-flex' }} onClick={(e) => e.stopPropagation()}>
+            <button
+              className="btn btn-sm btn-primary"
+              style={{ borderTopRightRadius: 0, borderBottomRightRadius: 0 }}
+              onClick={() => handleSave()}
+            >
+              <Save size={14} /> {t(lang, 'action_save')}
+            </button>
+            <button
+              className="btn btn-sm btn-primary"
+              style={{ borderTopLeftRadius: 0, borderBottomLeftRadius: 0, borderLeft: '1px solid rgba(0,0,0,0.2)', padding: '5px 6px' }}
+              onClick={() => { setExportOpen(false); setSaveMenuOpen((v) => !v); }}
+              title={t(lang, 'wiz_saveLocation')}
+            >
+              <ChevronDown size={12} />
+            </button>
+            {saveMenuOpen && (
+              <div className="dropdown-menu">
+                <button className="dropdown-item" onClick={() => { setSaveMenuOpen(false); handleSave(); }}>
+                  <Save size={13} /> {t(lang, 'save_defaultVault')}
+                </button>
+                <button className="dropdown-item" onClick={() => { setSaveMenuOpen(false); handleSaveToCustomPath(); }}>
+                  <Download size={13} /> {t(lang, 'save_customLocation')}
+                </button>
+                {activeExternalPath && (
+                  <>
+                    <div className="dropdown-sep" />
+                    <div style={{ padding: '4px 10px', fontSize: 11, color: 'var(--text-dim)', wordBreak: 'break-all' }}>
+                      {t(lang, 'save_linkedPath')}: {activeExternalPath.split(/[\\/]/).pop()}
+                    </div>
+                    <button className="dropdown-item" onClick={() => { setSaveMenuOpen(false); handleClearExternalPath(); }}>
+                      {t(lang, 'save_unlinkCustom')}
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
 
           <div className="dropdown" onClick={(e) => e.stopPropagation()}>
             <button className="btn btn-sm" onClick={() => setExportOpen((v) => !v)}>
@@ -700,10 +789,13 @@ export default function App() {
               project={project}
               lang={lang}
               isLocked={activeLocked}
+              externalPath={activeExternalPath}
               onChangeMeta={updateProject}
               onNavigate={setSection}
               onOpenSheet={openSheet}
               onSetPassword={handleSetPassword}
+              onSaveToCustomPath={handleSaveToCustomPath}
+              onClearExternalPath={handleClearExternalPath}
               onExportPackage={exportActions.scnproj}
               onCreateSnapshot={handleCreateSnapshot}
               onRestoreSnapshot={handleRestoreSnapshot}
@@ -719,6 +811,7 @@ export default function App() {
               onChangeScript={(script) => updateProject({ script })}
               onChangeMeta={updateProject}
               onNavigate={setSection}
+              onOpenSheet={openSheet}
               onSyncStoryboard={syncScenesToStoryboard}
               onConvertFromBook={handleConvertBookToScreenplay}
               onImportFountain={handleImportFountain}

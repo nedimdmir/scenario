@@ -559,6 +559,18 @@ const en = {
   hub_importDone: 'Project imported into vault',
   timer_focus: 'Focus Timer',
   timer_done: 'Focus sprint complete!',
+  save_defaultVault: 'Default Vault',
+  save_customLocation: 'Save to Custom Location (.scnproj)',
+  save_linkedPath: 'Synced Location',
+  save_unlinkCustom: 'Use Default Vault Only',
+  wiz_saveLocation: 'Save Location',
+  wiz_saveDefault: 'Default App Vault (Recommended)',
+  wiz_saveCustom: 'Choose Custom Folder / Path (.scnproj)',
+  hover_moreInfo: 'More Info',
+  graph_drawingProps: 'Drawing Properties',
+  graph_deleteDrawing: 'Delete Drawing',
+  map_dragHint: 'Drag: pan · Wheel: zoom · Drag pin: move',
+  plot_dragHint: 'Drag cards to reorder or move across acts',
 };
 
 export type TranslationKey = keyof typeof en;
@@ -1117,6 +1129,18 @@ const tr: LocaleDict = {
   hub_importDone: 'Proje kasaya aktarıldı',
   timer_focus: 'Odak Sayacı',
   timer_done: 'Odak süresi tamamlandı!',
+  save_defaultVault: 'Varsayılan Kasa',
+  save_customLocation: 'Özel Konuma Kaydet (.scnproj)',
+  save_linkedPath: 'Eşitlenen Konum',
+  save_unlinkCustom: 'Yalnızca Varsayılan Kasada Tut',
+  wiz_saveLocation: 'Kayıt Konumu',
+  wiz_saveDefault: 'Varsayılan Uygulama Kasası (Önerilen)',
+  wiz_saveCustom: 'Özel Klasör / Disk Konumu Seç (.scnproj)',
+  hover_moreInfo: 'Ek Bilgiler',
+  graph_drawingProps: 'Çizim Özellikleri',
+  graph_deleteDrawing: 'Çizimi Sil',
+  map_dragHint: 'Sürükle: gez · Tekerlek: yakınlaş · Pin sürükle: taşı',
+  plot_dragHint: 'Kartları sürükleyerek sırasını ve perdesini değiştirin',
 };
 
 const de: LocaleDict = {
@@ -1403,6 +1427,18 @@ const de: LocaleDict = {
   ui_navWriting: 'Schreiben',
   ui_navWorld: 'Welt & Grafik',
   ui_navPlan: 'Planung',
+  save_defaultVault: 'Standard-Tresor',
+  save_customLocation: 'An eigenem Ort speichern (.scnproj)',
+  save_linkedPath: 'Synchronisierter Ort',
+  save_unlinkCustom: 'Nur Standard-Tresor nutzen',
+  wiz_saveLocation: 'Speicherort',
+  wiz_saveDefault: 'Standard-App-Tresor (Empfohlen)',
+  wiz_saveCustom: 'Eigenen Ordner / Pfad wählen (.scnproj)',
+  hover_moreInfo: 'Mehr Infos',
+  graph_drawingProps: 'Zeichnungseigenschaften',
+  graph_deleteDrawing: 'Zeichnung löschen',
+  map_dragHint: 'Ziehen: bewegen · Mausrad: zoomen · Pin ziehen: verschieben',
+  plot_dragHint: 'Karten ziehen, um Reihenfolge oder Akt zu ändern',
 };
 
 const es: LocaleDict = {
@@ -1619,6 +1655,18 @@ const es: LocaleDict = {
   ui_navWriting: 'Escritura',
   ui_navWorld: 'Mundo y Gráficos',
   ui_navPlan: 'Planificación',
+  save_defaultVault: 'Bóveda predeterminada',
+  save_customLocation: 'Guardar en ubicación personalizada (.scnproj)',
+  save_linkedPath: 'Ubicación sincronizada',
+  save_unlinkCustom: 'Usar solo bóveda predeterminada',
+  wiz_saveLocation: 'Ubicación de guardado',
+  wiz_saveDefault: 'Bóveda predeterminada de la app (Recomendado)',
+  wiz_saveCustom: 'Elegir carpeta / ruta personalizada (.scnproj)',
+  hover_moreInfo: 'Más información',
+  graph_drawingProps: 'Propiedades del dibujo',
+  graph_deleteDrawing: 'Eliminar dibujo',
+  map_dragHint: 'Arrastrar: mover · Rueda: zoom · Arrastrar pin: mover',
+  plot_dragHint: 'Arrastra las tarjetas para reordenarlas o cambiar de acto',
 };
 
 const fr: LocaleDict = {
@@ -1835,6 +1883,18 @@ const fr: LocaleDict = {
   ui_navWriting: 'Écriture',
   ui_navWorld: 'Monde & Visuels',
   ui_navPlan: 'Planification',
+  save_defaultVault: 'Coffre par défaut',
+  save_customLocation: 'Enregistrer à un emplacement personnalisé (.scnproj)',
+  save_linkedPath: 'Emplacement synchronisé',
+  save_unlinkCustom: 'Utiliser uniquement le coffre par défaut',
+  wiz_saveLocation: 'Emplacement de sauvegarde',
+  wiz_saveDefault: 'Coffre par défaut de l’app (Recommandé)',
+  wiz_saveCustom: 'Choisir un dossier / chemin personnalisé (.scnproj)',
+  hover_moreInfo: 'Plus d’infos',
+  graph_drawingProps: 'Propriétés du dessin',
+  graph_deleteDrawing: 'Supprimer le dessin',
+  map_dragHint: 'Glisser : déplacer · Molette : zoomer · Glisser épingle : déplacer',
+  plot_dragHint: 'Glissez les cartes pour les réorganiser ou changer d’acte',
 };
 
 export const LOCALES: Record<LanguageCode, LocaleDict> = {

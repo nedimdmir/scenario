@@ -11,7 +11,7 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 use vault::{
     inspect_sealed_header, load_index, open_sealed_project, project_file_path, remove_summary,
-    save_project_entry, vault_dir, ProjectSummary,
+    save_project_entry, save_project_entry_ext, upsert_summary, vault_dir, ProjectSummary,
 };
 
 fn get_vault_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -65,6 +65,71 @@ fn vault_save_project(
 ) -> Result<ProjectSummary, String> {
     let dir = get_vault_dir(&app)?;
     save_project_entry(&dir, &id, &project_json, password.as_deref())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveCustomResult {
+    canceled: bool,
+    file_path: Option<String>,
+    summary: Option<ProjectSummary>,
+}
+
+#[tauri::command]
+async fn vault_save_to_custom_path(
+    app: AppHandle,
+    id: String,
+    project_json: String,
+    password: Option<String>,
+    default_name: String,
+) -> Result<SaveCustomResult, String> {
+    let dir = get_vault_dir(&app)?;
+    let chosen = app
+        .dialog()
+        .file()
+        .set_title("Save Project Package (.scnproj)")
+        .set_file_name(&default_name)
+        .add_filter("Scenario Studio Vault", &["scnproj"])
+        .blocking_save_file();
+
+    let Some(path) = chosen else {
+        return Ok(SaveCustomResult {
+            canceled: true,
+            file_path: None,
+            summary: None,
+        });
+    };
+    let mut target = path
+        .into_path()
+        .map_err(|e| format!("PATH_ERROR: {e}"))?;
+    if target.extension().and_then(|e| e.to_str()) != Some("scnproj") {
+        target.set_extension("scnproj");
+    }
+    let target_str = target.to_string_lossy().to_string();
+    let summary = save_project_entry_ext(
+        &dir,
+        &id,
+        &project_json,
+        password.as_deref(),
+        Some(Some(target_str.clone())),
+    )?;
+    Ok(SaveCustomResult {
+        canceled: false,
+        file_path: Some(target_str),
+        summary: Some(summary),
+    })
+}
+
+#[tauri::command]
+fn vault_clear_external_path(app: AppHandle, id: String) -> Result<ProjectSummary, String> {
+    let dir = get_vault_dir(&app)?;
+    let mut summary = load_index(&dir)
+        .into_iter()
+        .find(|i| i.id == id)
+        .ok_or_else(|| "NOT_FOUND".to_string())?;
+    summary.external_path = None;
+    upsert_summary(&dir, summary.clone())?;
+    Ok(summary)
 }
 
 #[tauri::command]
@@ -450,6 +515,8 @@ pub fn run() {
             vault_create_project,
             vault_open_project,
             vault_save_project,
+            vault_save_to_custom_path,
+            vault_clear_external_path,
             vault_set_password,
             vault_delete_project,
             vault_duplicate_project,

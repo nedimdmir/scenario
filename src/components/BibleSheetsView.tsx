@@ -280,7 +280,6 @@ export function BibleSheetsView({
                         <img
                           src={s.image}
                           alt={s.name}
-                          style={s.category === 'character' ? { objectPosition: 'center top' } : undefined}
                         />
                       ) : (
                         <div style={{ color: accent, opacity: 0.78 }}>
@@ -349,7 +348,7 @@ export function BibleSheetsView({
                     title={t(lang, 'action_upload')}
                   >
                     {active.image ? (
-                      <img src={active.image} alt={active.name} style={active.category === 'character' ? { objectPosition: 'center top' } : undefined} />
+                      <img src={active.image} alt={active.name} />
                     ) : (
                       <CatIcon cat={active.category} size={28} />
                     )}
@@ -521,7 +520,7 @@ export function BibleSheetsView({
                         {active.gallery.map((g) => (
                           <div key={g.id} style={{ background: 'var(--bg-panel)', borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border)' }}>
                             <div style={{ position: 'relative', height: 92 }}>
-                              <img src={g.image} alt={g.caption} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                              <img src={g.image} alt={g.caption} style={{ width: '100%', height: '100%', objectFit: 'contain', background: 'rgba(0,0,0,0.16)' }} />
                               <div style={{ position: 'absolute', top: 4, right: 4, display: 'flex', gap: 3 }}>
                                 <button className="btn btn-icon btn-sm" style={{ padding: 3, background: 'rgba(12,14,20,0.82)', color: '#fff', border: 'none' }} title={t(lang, 'action_replaceImage')} onClick={() => replaceGalleryImg(g.id)}>
                                   <Upload size={10} />

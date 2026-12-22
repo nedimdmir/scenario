@@ -263,6 +263,7 @@ export interface ProjectSummary {
   projectType: ProjectType;
   logline: string;
   coverImage?: string | null;
+  externalPath?: string | null;
   isLocked: boolean;
   updatedAt: string;
   createdAt: string;

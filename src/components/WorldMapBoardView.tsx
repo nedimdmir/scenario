@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Image as ImageIcon,
   MapPin,
@@ -15,6 +15,7 @@ import {
 import type { Language, MapPin as MapPinType, MoodItem, Project, WorldMap } from '../types/project';
 import { t } from '../i18n';
 import { pickImageFile } from '../utils/storage';
+import { EntityHoverCard, useEntityHover } from './EntityHoverCard';
 
 interface Props {
   project: Project;
@@ -36,6 +37,14 @@ export function WorldMapBoardView({
   const [pinMode, setPinMode] = useState(false);
   const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
   const [mapZoom, setMapZoom] = useState(1);
+  const [mapPan, setMapPan] = useState({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = useState(false);
+
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const panDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+  const pinDragRef = useRef<{ id: string; startX: number; startY: number; origX: number; origY: number; moved: boolean } | null>(null);
+  const { hovered, showHover, scheduleClose, cancelClose, clearHover } = useEntityHover();
 
   const activeMap = project.worldMaps.find((m) => m.id === activeMapId) ?? project.worldMaps[0];
   const selectedPin = activeMap?.pins.find((p) => p.id === selectedPinId) ?? null;
@@ -53,6 +62,7 @@ export function WorldMapBoardView({
     onChangeMaps([...project.worldMaps, nm]);
     setActiveMapId(nm.id);
     setMapZoom(1);
+    setMapPan({ x: 0, y: 0 });
   };
 
   const uploadMapImage = async () => {
@@ -62,10 +72,10 @@ export function WorldMapBoardView({
   };
 
   const handleMapClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!pinMode || !activeMap) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const xPct = Math.round(((e.clientX - rect.left) / rect.width) * 1000) / 10;
-    const yPct = Math.round(((e.clientY - rect.top) / rect.height) * 1000) / 10;
+    if (!pinMode || !activeMap || !canvasRef.current) return;
+    const rect = canvasRef.current.getBoundingClientRect();
+    const xPct = Math.max(0, Math.min(100, Math.round(((e.clientX - rect.left) / rect.width) * 1000) / 10));
+    const yPct = Math.max(0, Math.min(100, Math.round(((e.clientY - rect.top) / rect.height) * 1000) / 10));
     const pin: MapPinType = {
       id: `pin_${Date.now().toString(36)}`,
       xPct,
@@ -80,12 +90,58 @@ export function WorldMapBoardView({
   };
 
   const handleMapWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
-    setMapZoom((z) => {
-      const next = e.deltaY < 0 ? z + 0.15 : z - 0.15;
-      return Math.max(0.5, Math.min(3, +next.toFixed(2)));
+    const rect = viewportRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const factor = e.deltaY < 0 ? 1.12 : 0.89;
+    const nextZoom = Math.max(0.5, Math.min(3.5, +(mapZoom * factor).toFixed(3)));
+    const ratio = nextZoom / mapZoom;
+    setMapPan({
+      x: Math.round(mx - (mx - mapPan.x) * ratio),
+      y: Math.round(my - (my - mapPan.y) * ratio),
     });
+    setMapZoom(nextZoom);
+  };
+
+  const handleViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (pinMode || e.button !== 0) return;
+    clearHover();
+    panDragRef.current = { startX: e.clientX, startY: e.clientY, origX: mapPan.x, origY: mapPan.y };
+    setIsPanning(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleViewportPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (pinDragRef.current && canvasRef.current) {
+      const pd = pinDragRef.current;
+      const dx = e.clientX - pd.startX;
+      const dy = e.clientY - pd.startY;
+      if (!pd.moved && Math.hypot(dx, dy) > 4) pd.moved = true;
+      if (pd.moved) {
+        clearHover();
+        const rect = canvasRef.current.getBoundingClientRect();
+        const nx = Math.max(0, Math.min(100, Math.round((pd.origX + (dx / rect.width) * 100) * 10) / 10));
+        const ny = Math.max(0, Math.min(100, Math.round((pd.origY + (dy / rect.height) * 100) * 10) / 10));
+        updatePin(pd.id, { xPct: nx, yPct: ny });
+      }
+      return;
+    }
+    if (panDragRef.current) {
+      const p = panDragRef.current;
+      setMapPan({ x: Math.round(p.origX + (e.clientX - p.startX)), y: Math.round(p.origY + (e.clientY - p.startY)) });
+    }
+  };
+
+  const handleViewportPointerUp = () => {
+    panDragRef.current = null;
+    setIsPanning(false);
+    if (pinDragRef.current) {
+      const pd = pinDragRef.current;
+      pinDragRef.current = null;
+      if (!pd.moved) setSelectedPinId(pd.id);
+    }
   };
 
   const updatePin = (pinId: string, patch: Partial<MapPinType>) => {
@@ -144,7 +200,7 @@ export function WorldMapBoardView({
             <select
               className="select select-compact"
               value={activeMap?.id || ''}
-              onChange={(e) => { setActiveMapId(e.target.value); setSelectedPinId(null); setMapZoom(1); }}
+              onChange={(e) => { setActiveMapId(e.target.value); setSelectedPinId(null); setMapZoom(1); setMapPan({ x: 0, y: 0 }); }}
             >
               {project.worldMaps.map((m) => (<option key={m.id} value={m.id}>{m.name}</option>))}
             </select>
@@ -158,8 +214,8 @@ export function WorldMapBoardView({
             <div className="toolbar-sep" />
             <button className="btn btn-sm btn-icon" title={t(lang, 'map_zoomOut')} onClick={() => setMapZoom((z) => Math.max(0.5, +(z - 0.25).toFixed(2)))}><ZoomOut size={13} /></button>
             <span style={{ fontSize: 11.5, minWidth: 42, textAlign: 'center', color: 'var(--text-muted)' }}>{Math.round(mapZoom * 100)}%</span>
-            <button className="btn btn-sm btn-icon" title={t(lang, 'map_zoomReset')} onClick={() => setMapZoom(1)}><RotateCcw size={13} /></button>
-            <button className="btn btn-sm btn-icon" title={t(lang, 'map_zoomIn')} onClick={() => setMapZoom((z) => Math.min(3, +(z + 0.25).toFixed(2)))}><ZoomIn size={13} /></button>
+            <button className="btn btn-sm btn-icon" title={t(lang, 'map_zoomReset')} onClick={() => { setMapZoom(1); setMapPan({ x: 0, y: 0 }); }}><RotateCcw size={13} /></button>
+            <button className="btn btn-sm btn-icon" title={t(lang, 'map_zoomIn')} onClick={() => setMapZoom((z) => Math.min(3.5, +(z + 0.25).toFixed(2)))}><ZoomIn size={13} /></button>
             <button className={`btn btn-sm ${pinMode ? 'btn-primary' : ''}`} onClick={() => setPinMode((v) => !v)}>
               <MapPin size={12} /> {pinMode ? t(lang, 'map_pinClickHint') : t(lang, 'map_addPin')}
             </button>
@@ -177,37 +233,82 @@ export function WorldMapBoardView({
         <div className="scroll-area" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <input className="input" style={{ maxWidth: 280, fontWeight: 600 }} value={activeMap.name} onChange={(e) => updateMap(activeMap.id, { name: e.target.value })} />
-            {!activeMap.image && <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{t(lang, 'map_noMapImage')}</span>}
+            <span style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>{t(lang, 'map_dragHint')}</span>
+            {!activeMap.image && <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>· {t(lang, 'map_noMapImage')}</span>}
           </div>
 
           <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-            <div className="map-viewport" style={{ flex: '1 1 560px' }} onWheel={handleMapWheel}>
+            <div
+              ref={viewportRef}
+              className="map-viewport"
+              style={{ flex: '1 1 560px', cursor: pinMode ? 'crosshair' : isPanning ? 'grabbing' : 'grab' }}
+              onWheel={handleMapWheel}
+              onPointerDown={handleViewportPointerDown}
+              onPointerMove={handleViewportPointerMove}
+              onPointerUp={handleViewportPointerUp}
+              onPointerCancel={handleViewportPointerUp}
+            >
               <div
+                ref={canvasRef}
                 className="map-canvas"
                 onClick={handleMapClick}
                 style={{
-                  width: `${mapZoom * 100}%`,
-                  minWidth: '360px',
-                  cursor: pinMode ? 'crosshair' : 'default',
+                  width: '100%',
+                  transform: `translate(${mapPan.x}px, ${mapPan.y}px) scale(${mapZoom})`,
+                  transformOrigin: '0 0',
+                  cursor: pinMode ? 'crosshair' : isPanning ? 'grabbing' : 'grab',
                   aspectRatio: activeMap.image ? undefined : '16 / 9',
                 }}
               >
                 {activeMap.image && (
-                  <img src={activeMap.image} alt={activeMap.name} style={{ width: '100%', display: 'block', pointerEvents: 'none' }} />
+                  <img src={activeMap.image} alt={activeMap.name} draggable={false} style={{ width: '100%', display: 'block', pointerEvents: 'none', objectFit: 'contain' }} />
                 )}
-                {activeMap.pins.map((pin) => (
-                  <button
-                    key={pin.id}
-                    className="map-pin-btn"
-                    style={{ left: `${pin.xPct}%`, top: `${pin.yPct}%` }}
-                    onClick={(e) => { e.stopPropagation(); setSelectedPinId(pin.id); }}
-                  >
-                    <span className="map-pin-tag" style={{ borderColor: selectedPinId === pin.id ? '#fff' : pin.color }}>
-                      {pin.label}
-                    </span>
-                    <MapPin size={24} fill={pin.color} color="#0f1117" />
-                  </button>
-                ))}
+                {activeMap.pins.map((pin) => {
+                  const linkedSheet = pin.sheetId ? project.sheets.find((s) => s.id === pin.sheetId) : undefined;
+                  return (
+                    <button
+                      key={pin.id}
+                      type="button"
+                      className="map-pin-btn"
+                      title={pin.description || pin.label}
+                      style={{ left: `${pin.xPct}%`, top: `${pin.yPct}%`, cursor: 'grab' }}
+                      onClick={(e) => e.stopPropagation()}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        pinDragRef.current = {
+                          id: pin.id,
+                          startX: e.clientX,
+                          startY: e.clientY,
+                          origX: pin.xPct,
+                          origY: pin.yPct,
+                          moved: false,
+                        };
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                      }}
+                      onPointerMove={(e) => {
+                        if (pinDragRef.current?.id === pin.id) {
+                          e.stopPropagation();
+                          handleViewportPointerMove(e);
+                        }
+                      }}
+                      onPointerUp={(e) => {
+                        if (pinDragRef.current?.id === pin.id) {
+                          e.stopPropagation();
+                          handleViewportPointerUp();
+                        }
+                      }}
+                      onMouseEnter={(e) => {
+                        if (linkedSheet && !pinDragRef.current) showHover(linkedSheet, e.clientX, e.clientY);
+                      }}
+                      onMouseLeave={scheduleClose}
+                    >
+                      <span className="map-pin-tag" style={{ borderColor: selectedPinId === pin.id ? '#fff' : pin.color }}>
+                        {pin.label}
+                      </span>
+                      <MapPin size={24} fill={pin.color} color="#0f1117" />
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -263,7 +364,7 @@ export function WorldMapBoardView({
                   </button>
                 </div>
                 {item.type === 'image' && (
-                  <img src={item.content} alt={item.title} style={{ width: '100%', height: 190, objectFit: 'cover', borderRadius: 6 }} />
+                  <img src={item.content} alt={item.title} style={{ width: '100%', height: 190, objectFit: 'contain', background: 'rgba(0,0,0,0.16)', borderRadius: 6 }} />
                 )}
                 {item.type === 'swatch' && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -281,6 +382,19 @@ export function WorldMapBoardView({
             ))}
           </div>
         </div>
+      )}
+      {hovered && (
+        <EntityHoverCard
+          sheet={hovered.sheet}
+          anchor={hovered.anchor}
+          lang={lang}
+          onMouseEnter={cancelClose}
+          onMouseLeave={scheduleClose}
+          onOpenSheet={(id) => {
+            clearHover();
+            onOpenSheet(id);
+          }}
+        />
       )}
     </div>
   );

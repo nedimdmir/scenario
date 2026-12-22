@@ -28,10 +28,13 @@ interface Props {
   project: Project;
   lang: Language;
   isLocked: boolean;
+  externalPath?: string | null;
   onChangeMeta: (patch: Partial<Project>) => void;
   onNavigate: (sec: NavSection) => void;
   onOpenSheet: (sheetId: string) => void;
   onSetPassword: (newPw: string | null) => Promise<void>;
+  onSaveToCustomPath: () => Promise<void>;
+  onClearExternalPath: () => Promise<void>;
   onExportPackage: () => Promise<void>;
   onCreateSnapshot: (name: string) => void;
   onRestoreSnapshot: (snap: ProjectSnapshot) => void;
@@ -53,10 +56,13 @@ export function DashboardView({
   project,
   lang,
   isLocked,
+  externalPath,
   onChangeMeta,
   onNavigate,
   onOpenSheet,
   onSetPassword,
+  onSaveToCustomPath,
+  onClearExternalPath,
   onExportPackage,
   onCreateSnapshot,
   onRestoreSnapshot,
@@ -239,7 +245,7 @@ export function DashboardView({
                 >
                   <div style={{ width: 48, height: 60, borderRadius: 8, overflow: 'hidden', border: `2px solid ${sheet.color || 'var(--accent)'}`, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-panel)' }}>
                     {sheet.image ? (
-                      <img src={sheet.image} alt={sheet.name} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center top' }} />
+                      <img src={sheet.image} alt={sheet.name} style={{ width: '100%', height: '100%', objectFit: 'contain', background: 'rgba(0,0,0,0.14)' }} />
                     ) : (
                       <User size={18} color="var(--text-dim)" />
                     )}
@@ -375,6 +381,24 @@ export function DashboardView({
               <button className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={onExportPackage}>
                 <Upload size={13} /> {t(lang, 'hub_transferBtn')}
               </button>
+            </div>
+            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontWeight: 600 }}>{t(lang, 'wiz_saveLocation')}:</span>
+                <span className="badge" style={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={externalPath || t(lang, 'save_defaultVault')}>
+                  {externalPath ? externalPath : t(lang, 'save_defaultVault')}
+                </span>
+              </div>
+              <div className="toolbar-group">
+                <button className="btn btn-sm" onClick={onSaveToCustomPath}>
+                  {t(lang, 'save_customLocation')}
+                </button>
+                {externalPath && (
+                  <button className="btn btn-sm btn-ghost" onClick={onClearExternalPath}>
+                    {t(lang, 'save_unlinkCustom')}
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 

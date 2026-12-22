@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   FileDown,
@@ -98,6 +98,7 @@ export function VisualGraphView({
   const [search, setSearch] = useState('');
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
   const [sheetPick, setSheetPick] = useState('');
   const [activeStroke, setActiveStroke] = useState<GraphDrawing | null>(null);
   const [pendingText, setPendingText] = useState<{ pt: { x: number; y: number }; value: string } | null>(null);
@@ -105,6 +106,50 @@ export function VisualGraphView({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{ id: string; startX: number; startY: number; origX: number; origY: number } | null>(null);
   const panRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+      const tag = (document.activeElement as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const cur = graphRef.current;
+      if (selectedDrawingId) {
+        e.preventDefault();
+        onChangeGraph({
+          nodes: cur.nodes,
+          edges: cur.edges,
+          drawings: cur.drawings.filter((d) => d.id !== selectedDrawingId),
+        });
+        setSelectedDrawingId(null);
+      } else if (selectedEdgeId) {
+        e.preventDefault();
+        onChangeGraph({
+          nodes: cur.nodes,
+          edges: cur.edges.filter((x) => x.id !== selectedEdgeId),
+          drawings: cur.drawings,
+        });
+        setSelectedEdgeId(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedDrawingId, selectedEdgeId, onChangeGraph]);
+
+  const handleStageWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const factor = e.deltaY < 0 ? 1.1 : 0.91;
+    const nextZoom = Math.max(0.35, Math.min(2.5, +(zoom * factor).toFixed(3)));
+    const ratio = nextZoom / zoom;
+    setPan({
+      x: Math.round(mx - (mx - pan.x) * ratio),
+      y: Math.round(my - (my - pan.y) * ratio),
+    });
+    setZoom(nextZoom);
+  };
 
   const toStageCoords = (clientX: number, clientY: number) => {
     const rect = stageRef.current?.getBoundingClientRect();
@@ -187,6 +232,7 @@ export function VisualGraphView({
     setToolsOpen(false);
     if (tool === 'select') {
       setSelectedEdgeId(null);
+      setSelectedDrawingId(null);
       panRef.current = { startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y };
       e.currentTarget.setPointerCapture(e.pointerId);
       return;
@@ -194,6 +240,7 @@ export function VisualGraphView({
     if (tool === 'connect') {
       setConnectFrom(null);
       setSelectedEdgeId(null);
+      setSelectedDrawingId(null);
       return;
     }
     const pt = toStageCoords(e.clientX, e.clientY);
@@ -308,10 +355,31 @@ export function VisualGraphView({
 
   const byId = new Map(nodes.map((n) => [n.id, n]));
 
-  const renderDrawing = (d: GraphDrawing) => {
+  const renderDrawing = (d: GraphDrawing, interactive = true) => {
     const resolved = syncDrawingEndpoints(d, byId);
+    const isSel = interactive && selectedDrawingId === resolved.id;
+    const canPick = interactive && tool === 'select';
+    const gProps = {
+      style: {
+        pointerEvents: canPick ? ('auto' as const) : ('none' as const),
+        cursor: canPick ? 'pointer' : 'default',
+      },
+      onPointerDown: (ev: React.PointerEvent) => {
+        if (!canPick) return;
+        ev.stopPropagation();
+        setSelectedEdgeId(null);
+        setSelectedDrawingId(resolved.id);
+      },
+    };
     if (resolved.kind === 'freehand' && resolved.points.length >= 2) {
-      return <polyline key={resolved.id} points={resolved.points.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke={resolved.color} strokeWidth={resolved.width} strokeLinecap="round" strokeLinejoin="round" />;
+      const pts = resolved.points.map((p) => `${p.x},${p.y}`).join(' ');
+      return (
+        <g key={resolved.id} {...gProps}>
+          {canPick && <polyline points={pts} fill="none" stroke="transparent" strokeWidth={Math.max(18, resolved.width + 12)} strokeLinecap="round" strokeLinejoin="round" />}
+          {isSel && <polyline points={pts} fill="none" stroke="#ffffff" strokeWidth={resolved.width + 5} strokeOpacity={0.55} strokeLinecap="round" strokeLinejoin="round" />}
+          <polyline points={pts} fill="none" stroke={resolved.color} strokeWidth={resolved.width} strokeLinecap="round" strokeLinejoin="round" />
+        </g>
+      );
     }
     if (resolved.kind === 'arrow' && resolved.points.length >= 2) {
       const a = resolved.points[0];
@@ -326,24 +394,45 @@ export function VisualGraphView({
       const hx2 = ex - head * Math.cos(ang + Math.PI / 6);
       const hy2 = ey - head * Math.sin(ang + Math.PI / 6);
       return (
-        <g key={resolved.id}>
+        <g key={resolved.id} {...gProps}>
+          {canPick && <line x1={a.x} y1={a.y} x2={ex} y2={ey} stroke="transparent" strokeWidth={Math.max(18, resolved.width + 12)} strokeLinecap="round" />}
+          {isSel && <line x1={a.x} y1={a.y} x2={ex} y2={ey} stroke="#ffffff" strokeWidth={resolved.width + 5} strokeOpacity={0.55} strokeLinecap="round" />}
           <line x1={a.x} y1={a.y} x2={ex} y2={ey} stroke={resolved.color} strokeWidth={resolved.width} strokeLinecap="round" />
-          <polygon points={`${ex},${ey} ${hx1},${hy1} ${hx2},${hy2}`} fill={resolved.color} />
+          <polygon points={`${ex},${ey} ${hx1},${hy1} ${hx2},${hy2}`} fill={resolved.color} stroke={isSel ? '#ffffff' : 'none'} strokeWidth={isSel ? 1.5 : 0} />
         </g>
       );
     }
     if (resolved.kind === 'box' && resolved.points.length >= 2) {
       const a = resolved.points[0];
       const b = resolved.points[resolved.points.length - 1];
-      return <rect key={resolved.id} x={Math.min(a.x, b.x)} y={Math.min(a.y, b.y)} width={Math.abs(b.x - a.x)} height={Math.abs(b.y - a.y)} rx={12} fill={`${resolved.color}18`} stroke={resolved.color} strokeWidth={resolved.width} strokeDasharray="7 5" />;
+      const rx = Math.min(a.x, b.x);
+      const ry = Math.min(a.y, b.y);
+      const rw = Math.abs(b.x - a.x);
+      const rh = Math.abs(b.y - a.y);
+      return (
+        <g key={resolved.id} {...gProps}>
+          <rect x={rx} y={ry} width={rw} height={rh} rx={12} fill={`${resolved.color}18`} stroke={resolved.color} strokeWidth={resolved.width} strokeDasharray="7 5" />
+          {isSel && <rect x={rx - 3} y={ry - 3} width={rw + 6} height={rh + 6} rx={14} fill="none" stroke="#ffffff" strokeWidth={2} strokeOpacity={0.75} />}
+          {canPick && <rect x={rx} y={ry} width={rw} height={rh} rx={12} fill="transparent" stroke="transparent" strokeWidth={16} />}
+        </g>
+      );
     }
     if (resolved.kind === 'text' && resolved.points[0] && resolved.text) {
-      return <text key={resolved.id} x={resolved.points[0].x} y={resolved.points[0].y} fill={resolved.color} fontSize={14} fontWeight={700}>{resolved.text}</text>;
+      const tx = resolved.points[0].x;
+      const ty = resolved.points[0].y;
+      const tw = Math.max(40, resolved.text.length * 9 + 14);
+      return (
+        <g key={resolved.id} {...gProps}>
+          <rect x={tx - 6} y={ty - 17} width={tw} height={24} rx={6} fill={isSel ? 'rgba(255,255,255,0.12)' : 'transparent'} stroke={isSel ? '#ffffff' : 'none'} strokeWidth={isSel ? 1.5 : 0} />
+          <text x={tx} y={ty} fill={resolved.color} fontSize={14} fontWeight={700}>{resolved.text}</text>
+        </g>
+      );
     }
     return null;
   };
 
   const selectedEdge = edges.find((e) => e.id === selectedEdgeId);
+  const selectedDrawing = drawings.find((d) => d.id === selectedDrawingId);
   const sq = search.trim().toLowerCase();
 
   return (
@@ -432,14 +521,15 @@ export function VisualGraphView({
           onPointerDown={handleStagePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
+          onWheel={handleStageWheel}
         >
           <div style={{ position: 'absolute', inset: 0, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: '0 0' }}>
             <svg style={{ position: 'absolute', inset: 0, width: 2600, height: 1800, overflow: 'visible', pointerEvents: 'none' }}>
-              {drawings.map(renderDrawing)}
-              {activeStroke && renderDrawing(activeStroke)}
+              {drawings.map((dr) => renderDrawing(dr, true))}
+              {activeStroke && renderDrawing(activeStroke, false)}
             </svg>
 
-            <svg style={{ position: 'absolute', inset: 0, width: 2600, height: 1800, overflow: 'visible' }}>
+            <svg style={{ position: 'absolute', inset: 0, width: 2600, height: 1800, overflow: 'visible', pointerEvents: 'none' }}>
               {edges.map((e) => {
                 const a = byId.get(e.fromId);
                 const b = byId.get(e.toId);
@@ -450,9 +540,10 @@ export function VisualGraphView({
                 return (
                   <g
                     key={e.id}
-                    style={{ cursor: 'pointer' }}
+                    style={{ cursor: 'pointer', pointerEvents: 'auto' }}
                     onPointerDown={(ev) => {
                       ev.stopPropagation();
+                      setSelectedDrawingId(null);
                       setSelectedEdgeId(e.id);
                     }}
                   >
@@ -494,7 +585,7 @@ export function VisualGraphView({
                   }}
                 >
                   <div style={{ width: 34, height: 34, borderRadius: '50%', overflow: 'hidden', background: 'var(--bg-elev)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, color: border, flexShrink: 0 }}>
-                    {n.image ? <img src={n.image} alt={n.label} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center top' }} /> : n.label.slice(0, 2).toUpperCase()}
+                    {n.image ? <img src={n.image} alt={n.label} style={{ width: '100%', height: '100%', objectFit: 'contain', background: 'rgba(0,0,0,0.14)' }} /> : n.label.slice(0, 2).toUpperCase()}
                   </div>
                   <div>
                     <div style={{ fontWeight: 600, fontSize: 12.5 }}>{n.label}</div>
@@ -562,6 +653,95 @@ export function VisualGraphView({
                 onChange={(e) => onChangeGraph({ nodes, edges: edges.map((x) => (x.id === selectedEdge.id ? { ...x, color: e.target.value } : x)), drawings })}
                 style={{ width: 34, height: 32, padding: 0, border: 'none', background: 'transparent' }}
               />
+            </div>
+          </div>
+        )}
+
+        {/* Drawing Editor Card (Sibling outside .graph-stage — clicks never close it!) */}
+        {selectedDrawing && (
+          <div
+            className="card"
+            style={{
+              position: 'absolute',
+              bottom: 18,
+              left: 18,
+              width: 318,
+              boxShadow: 'var(--shadow)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 9,
+              zIndex: 20,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <strong style={{ fontSize: 13 }}>{t(lang, 'graph_drawingProps')}</strong>
+              <div className="toolbar-group">
+                <button
+                  className="btn btn-sm btn-danger"
+                  onClick={() => {
+                    onChangeGraph({
+                      nodes,
+                      edges,
+                      drawings: drawings.filter((x) => x.id !== selectedDrawing.id),
+                    });
+                    setSelectedDrawingId(null);
+                  }}
+                >
+                  <Trash2 size={12} /> {t(lang, 'graph_deleteDrawing')}
+                </button>
+                <button className="btn btn-sm btn-ghost" onClick={() => setSelectedDrawingId(null)}>
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+            {selectedDrawing.kind === 'text' && (
+              <input
+                className="input"
+                value={selectedDrawing.text || ''}
+                onChange={(e) =>
+                  onChangeGraph({
+                    nodes,
+                    edges,
+                    drawings: drawings.map((x) =>
+                      x.id === selectedDrawing.id ? { ...x, text: e.target.value } : x
+                    ),
+                  })
+                }
+              />
+            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <input
+                type="color"
+                value={selectedDrawing.color}
+                onChange={(e) =>
+                  onChangeGraph({
+                    nodes,
+                    edges,
+                    drawings: drawings.map((x) =>
+                      x.id === selectedDrawing.id ? { ...x, color: e.target.value } : x
+                    ),
+                  })
+                }
+                style={{ width: 34, height: 32, padding: 0, border: 'none', background: 'transparent' }}
+              />
+              {selectedDrawing.kind !== 'text' && (
+                <input
+                  type="range"
+                  min={1}
+                  max={10}
+                  value={selectedDrawing.width}
+                  onChange={(e) =>
+                    onChangeGraph({
+                      nodes,
+                      edges,
+                      drawings: drawings.map((x) =>
+                        x.id === selectedDrawing.id ? { ...x, width: Number(e.target.value) } : x
+                      ),
+                    })
+                  }
+                  style={{ flex: 1 }}
+                />
+              )}
             </div>
           </div>
         )}

@@ -30,7 +30,7 @@ interface StarterChar {
 interface Props {
   lang: Language;
   onClose: () => void;
-  onCreate: (project: Project, password: string | null) => Promise<void>;
+  onCreate: (project: Project, password: string | null, chooseCustomPath?: boolean) => Promise<void>;
 }
 
 const GENRE_CHIPS_TR = ['Bilim Kurgu', 'Dram', 'Gerilim', 'Fantastik', 'Komedi', 'Korku', 'Tarihi', 'Noir'];
@@ -60,6 +60,7 @@ export function NewProjectWizard({ lang, onClose, onCreate }: Props) {
 
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
+  const [saveMode, setSaveMode] = useState<'default' | 'custom'>('default');
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
 
@@ -271,7 +272,7 @@ export function NewProjectWizard({ lang, onClose, onCreate }: Props) {
         snapshots: [],
       };
 
-      await onCreate(project, password || null);
+      await onCreate(project, password || null, saveMode === 'custom');
     } catch (err) {
       setError(String(err));
       setCreating(false);
@@ -411,7 +412,7 @@ export function NewProjectWizard({ lang, onClose, onCreate }: Props) {
                     onClick={uploadCover}
                   >
                     {coverImage ? (
-                      <img src={coverImage} alt="cover" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      <img src={coverImage} alt="cover" style={{ width: '100%', height: '100%', objectFit: 'contain', background: 'rgba(0,0,0,0.16)' }} />
                     ) : (
                       <>
                         <Upload size={20} color="var(--text-muted)" />
@@ -511,7 +512,7 @@ export function NewProjectWizard({ lang, onClose, onCreate }: Props) {
                         title={t(lang, 'action_upload')}
                       >
                         {c.image ? (
-                          <img src={c.image} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                          <img src={c.image} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain', background: 'rgba(0,0,0,0.14)' }} />
                         ) : (
                           <User size={22} color="var(--text-dim)" />
                         )}
@@ -595,6 +596,28 @@ export function NewProjectWizard({ lang, onClose, onCreate }: Props) {
                   </div>
                 </div>
                 {error && <div style={{ color: 'var(--danger)', fontSize: 12.5 }}>{error}</div>}
+              </div>
+
+              <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <strong style={{ fontSize: 14 }}>{t(lang, 'wiz_saveLocation')}</strong>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <button
+                    type="button"
+                    className={`btn ${saveMode === 'default' ? 'btn-primary' : ''}`}
+                    style={{ justifyContent: 'center', padding: '10px 12px' }}
+                    onClick={() => setSaveMode('default')}
+                  >
+                    {t(lang, 'wiz_saveDefault')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn ${saveMode === 'custom' ? 'btn-primary' : ''}`}
+                    style={{ justifyContent: 'center', padding: '10px 12px' }}
+                    onClick={() => setSaveMode('custom')}
+                  >
+                    {t(lang, 'wiz_saveCustom')}
+                  </button>
+                </div>
               </div>
 
               <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

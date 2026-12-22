@@ -384,7 +384,7 @@ export function exportStoryboardHtml(project: Project): string {
   .panel-head { display: flex; justify-content: space-between; font-size: 9.5pt; margin-bottom: 5px; }
   .panel-head .meta { color: #64748b; }
   .frame { width: 100%; aspect-ratio: 16 / 9; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 4px; overflow: hidden; display: flex; align-items: center; justify-content: center; margin-bottom: 6px; }
-  .frame img { width: 100%; height: 100%; object-fit: cover; }
+  .frame img { width: 100%; height: 100%; object-fit: contain; background: #111; }
   .no-img { color: #94a3b8; font-size: 9pt; }
   .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 5px; }
   .tags span { font-size: 7.5pt; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 3px; padding: 1px 5px; color: #334155; }

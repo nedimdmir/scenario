@@ -451,7 +451,7 @@ export function SketchModal({
               <img
                 src={prevImage}
                 alt="onion"
-                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: 0.22, pointerEvents: 'none' }}
+                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', opacity: 0.22, pointerEvents: 'none' }}
               />
             )}
             <canvas

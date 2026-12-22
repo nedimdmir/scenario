@@ -17,6 +17,8 @@ import {
 } from '../src/utils/exporters.ts';
 import {
   analyzeEntityUsages,
+  findEntitiesInText,
+  findEntityAtOffset,
   findEntitySuggestions,
   markdownToRichHtml,
   sanitizeRichHtml,
@@ -295,4 +297,28 @@ test('exportGraphSvg renders custom freehand drawings and generateNovelDocx hand
   const docx = await generateNovelDocx(p);
   assert.equal(docx[0], 0x50);
   assert.equal(docx[1], 0x4b);
+});
+
+test('sanitizeRichHtml preserves safe data-sheet-id and entity hover helpers match characters/items', () => {
+  const dirty = '<span data-sheet-id="sh_char_1" onclick="evil()" style="color: #b45309">Kaptan Deniz</span>';
+  const clean = sanitizeRichHtml(dirty);
+  assert.ok(clean.includes('data-sheet-id="sh_char_1"'));
+  assert.ok(!clean.includes('onclick'));
+
+  const badId = '<span data-sheet-id="bad\\"id">Test</span>';
+  assert.ok(!sanitizeRichHtml(badId).includes('data-sheet-id'));
+
+  const sheets = [
+    { id: 'c1', category: 'character', name: 'Kaptan Deniz', subtitle: 'Pilot', tags: [], summary: '', fields: {}, customFields: [], gallery: [], linkedIds: [] },
+    { id: 'i1', category: 'item', name: 'Antik Pusula', subtitle: 'Eşya', tags: [], summary: '', fields: {}, customFields: [], gallery: [], linkedIds: [] },
+    { id: 'l1', category: 'location', name: 'İstasyon', subtitle: 'Mekan', tags: [], summary: '', fields: {}, customFields: [], gallery: [], linkedIds: [] },
+  ];
+  const line = 'Deniz masadaki Pusula nesnesini aldı, istasyonlar sessizdi.';
+  const found = findEntitiesInText(sheets, line);
+  // Word-boundary check: "istasyonlar" must NOT match "İstasyon"
+  assert.deepEqual(found.map((s) => s.id), ['c1', 'i1']);
+
+  assert.equal(findEntityAtOffset(sheets, line, 2)?.id, 'c1');
+  assert.equal(findEntityAtOffset(sheets, line, line.indexOf('Pusula') + 2)?.id, 'i1');
+  assert.equal(findEntityAtOffset(sheets, line, line.indexOf('masadaki') + 2), null);
 });
