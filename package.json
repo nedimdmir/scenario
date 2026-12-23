@@ -1,6 +1,6 @@
 {
   "name": "scenario-studio",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "All-in-one Screenwriting, Novel Writing, Worldbuilding, Character Design & Storyboarding Studio (Rust + Tauri v2)",
   "author": "Nedim <nedimdmir@users.noreply.github.com>",
   "license": "MIT",

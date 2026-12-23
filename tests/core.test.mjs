@@ -13,12 +13,15 @@ import {
   exportScreenplayHtml,
   exportShotListCsv,
   exportStoryboardHtml,
+  generateStoryboardFromChapters,
+  generateStoryboardFromScript,
   importFountain,
 } from '../src/utils/exporters.ts';
 import {
   analyzeEntityUsages,
   findEntitiesInText,
   findEntityAtOffset,
+  findEntityMatchAtOffset,
   findEntitySuggestions,
   markdownToRichHtml,
   sanitizeRichHtml,
@@ -321,4 +324,52 @@ test('sanitizeRichHtml preserves safe data-sheet-id and entity hover helpers mat
   assert.equal(findEntityAtOffset(sheets, line, 2)?.id, 'c1');
   assert.equal(findEntityAtOffset(sheets, line, line.indexOf('Pusula') + 2)?.id, 'i1');
   assert.equal(findEntityAtOffset(sheets, line, line.indexOf('masadaki') + 2), null);
+
+  const rangeHit = findEntityMatchAtOffset(sheets, line, line.indexOf('Pusula') + 2);
+  assert.equal(rangeHit?.start, line.indexOf('Pusula'));
+  assert.equal(rangeHit?.end, line.indexOf('Pusula') + 'Pusula'.length);
+});
+
+test('dialogue HTML styles survive sanitizer and auto storyboard generates offline SVG panels', () => {
+  const dlgHtml = '<p data-dialogue="true" style="margin-left: 28px; padding-left: 12px; border-left: 3px solid #c77d0f">Kaptan Deniz: — Merhaba.</p>';
+  const cleanDlg = sanitizeRichHtml(dlgHtml);
+  assert.ok(cleanDlg.includes('data-dialogue="true"'));
+  assert.ok(cleanDlg.includes('border-left: 3px solid #c77d0f'));
+  assert.ok(cleanDlg.includes('margin-left: 28px'));
+
+  const p = {
+    ...makeFixture(),
+    sheets: [
+      { id: 'c1', category: 'character', name: 'Kaptan Deniz', subtitle: '', tags: [], summary: '', fields: {}, customFields: [], gallery: [], linkedIds: [] },
+      { id: 'i1', category: 'item', name: 'Pusula', subtitle: '', tags: [], summary: '', fields: {}, customFields: [], gallery: [], linkedIds: [] },
+    ],
+    chapters: [
+      {
+        id: 'ch1',
+        part: 'Part I',
+        title: 'Bölüm 1 — Başlangıç',
+        synopsis: 'Açılış',
+        content: '<p>Uzun karanlık koridor sessizdir.</p><p>Kaptan Deniz: — Pusula nerede?</p><p>Masadaki Pusula hafifçe parlıyor.</p><p>***</p><p>Deniz kapıya doğru koştu.</p>',
+        status: 'draft',
+        notes: '',
+      },
+    ],
+  };
+
+  const scriptBlocks = convertBookToScreenplay(p);
+  const dmgLine = scriptBlocks.find((b) => b.type === 'dialogue');
+  assert.ok(dmgLine && !dmgLine.text.startsWith('—'));
+
+  const chPanels = generateStoryboardFromChapters(p);
+  assert.ok(chPanels.length >= 4);
+  assert.equal(chPanels[0].section, 'Bölüm 1 — Başlangıç');
+  assert.equal(chPanels[0].framing, 'WS');
+  assert.ok(chPanels[0].image?.startsWith('data:image/svg+xml;charset=utf-8,'));
+  assert.ok(chPanels.some((x) => x.audio.includes('Pusula nerede')));
+  assert.ok(chPanels.some((x) => x.framing === 'INS'));
+
+  const scPanels = generateStoryboardFromScript(p);
+  assert.ok(scPanels.length >= 3);
+  assert.equal(scPanels[0].framing, 'WS');
+  assert.ok(scPanels.some((x) => x.audio.includes('DENİZ')));
 });

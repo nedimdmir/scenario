@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowUpRight, Globe, MapPin, Package, ScrollText, User } from 'lucide-react';
 import type { Language, Sheet, SheetCategory } from '../types/project';
 import { getSheetFields, t } from '../i18n';
 
 const CAT_COLORS: Record<SheetCategory, string> = {
   world: '#a855f7',
-  character: '#f5b44b',
+  character: '#dfa03f',
   item: '#38bdf8',
   location: '#10b981',
   lore: '#f97316',
@@ -19,9 +20,16 @@ function CatIcon({ cat, size = 18 }: { cat: SheetCategory; size?: number }) {
   return <ScrollText size={size} />;
 }
 
+export interface AnchorRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 export interface EntityHoverState {
   sheet: Sheet;
-  anchor: { x: number; y: number };
+  anchor: AnchorRect;
 }
 
 export function useEntityHover() {
@@ -35,11 +43,25 @@ export function useEntityHover() {
     }
   }, []);
 
-  const showHover = useCallback((sheet: Sheet, x: number, y: number) => {
+  const showHover = useCallback((sheet: Sheet, rect: AnchorRect) => {
     cancelClose();
-    setHovered((prev) =>
-      prev && prev.sheet.id === sheet.id ? prev : { sheet, anchor: { x, y } }
-    );
+    const nextAnchor: AnchorRect = {
+      left: rect.left,
+      top: rect.top,
+      right: rect.right,
+      bottom: rect.bottom,
+    };
+    setHovered((prev) => {
+      if (
+        prev &&
+        prev.sheet.id === sheet.id &&
+        Math.abs(prev.anchor.left - nextAnchor.left) <= 4 &&
+        Math.abs(prev.anchor.top - nextAnchor.top) <= 4
+      ) {
+        return prev;
+      }
+      return { sheet, anchor: nextAnchor };
+    });
   }, [cancelClose]);
 
   const scheduleClose = useCallback(() => {
@@ -47,13 +69,29 @@ export function useEntityHover() {
     closeTimerRef.current = window.setTimeout(() => {
       setHovered(null);
       closeTimerRef.current = null;
-    }, 180);
+    }, 170);
   }, [cancelClose]);
 
   const clearHover = useCallback(() => {
     cancelClose();
     setHovered(null);
   }, [cancelClose]);
+
+  useEffect(() => {
+    if (!hovered) return;
+    const dismiss = () => clearHover();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') clearHover();
+    };
+    window.addEventListener('scroll', dismiss, true);
+    window.addEventListener('resize', dismiss);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('scroll', dismiss, true);
+      window.removeEventListener('resize', dismiss);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [hovered, clearHover]);
 
   useEffect(() => () => cancelClose(), [cancelClose]);
 
@@ -62,7 +100,7 @@ export function useEntityHover() {
 
 interface Props {
   sheet: Sheet;
-  anchor: { x: number; y: number };
+  anchor: AnchorRect;
   lang: Language;
   onMouseEnter: () => void;
   onMouseLeave: () => void;
@@ -77,14 +115,28 @@ export function EntityHoverCard({
   onMouseLeave,
   onOpenSheet,
 }: Props) {
-  const accent = sheet.color || CAT_COLORS[sheet.category];
-  const cardW = 292;
-  const estH = 260;
-  const left = Math.max(12, Math.min(anchor.x + 10, window.innerWidth - cardW - 12));
-  const top = anchor.y + 16 + estH > window.innerHeight
-    ? Math.max(12, anchor.y - estH - 12)
-    : Math.max(12, anchor.y + 14);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number }>({
+    left: Math.max(12, anchor.left),
+    top: Math.max(12, anchor.bottom + 8),
+  });
 
+  useLayoutEffect(() => {
+    const el = cardRef.current;
+    const vw = document.documentElement.clientWidth || window.innerWidth;
+    const vh = document.documentElement.clientHeight || window.innerHeight;
+    const cardW = el ? el.getBoundingClientRect().width : 292;
+    const cardH = el ? el.getBoundingClientRect().height : 220;
+    let top = anchor.bottom + 8;
+    if (top + cardH > vh - 12) {
+      top = anchor.top - cardH - 8;
+    }
+    top = Math.max(12, Math.min(top, vh - cardH - 12));
+    const left = Math.max(12, Math.min(anchor.left, vw - cardW - 12));
+    setPos({ left: Math.round(left), top: Math.round(top) });
+  }, [anchor, sheet.id]);
+
+  const accent = sheet.color || CAT_COLORS[sheet.category];
   const fieldDefs = getSheetFields(lang, sheet.category);
   const rows: { label: string; value: string }[] = [];
   for (const f of fieldDefs) {
@@ -99,19 +151,20 @@ export function EntityHoverCard({
     }
   }
 
-  return (
+  return createPortal(
     <div
+      ref={cardRef}
       className="entity-hover-card"
-      style={{ left, top, borderTopColor: accent, borderTopWidth: 3 }}
+      style={{ left: pos.left, top: pos.top, borderTopColor: accent, borderTopWidth: 3 }}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
     >
       <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
         <div
           style={{
-            width: 56,
-            height: 70,
-            borderRadius: 8,
+            width: 52,
+            height: 65,
+            borderRadius: 6,
             overflow: 'hidden',
             border: `1.5px solid ${accent}`,
             background: 'var(--bg-elev)',
@@ -129,7 +182,7 @@ export function EntityHoverCard({
               style={{ width: '100%', height: '100%', objectFit: 'contain', background: 'rgba(0,0,0,0.14)' }}
             />
           ) : (
-            <CatIcon cat={sheet.category} size={22} />
+            <CatIcon cat={sheet.category} size={20} />
           )}
         </div>
         <div style={{ minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 3 }}>
@@ -138,7 +191,7 @@ export function EntityHoverCard({
               {t(lang, `cat_badge_${sheet.category}` as const)}
             </span>
           </div>
-          <strong style={{ fontSize: 14, lineHeight: 1.25 }}>{sheet.name}</strong>
+          <strong style={{ fontSize: 13.5, lineHeight: 1.25 }}>{sheet.name}</strong>
           {sheet.subtitle && (
             <span style={{ fontSize: 11.5, color: accent, fontWeight: 500 }}>{sheet.subtitle}</span>
           )}
@@ -180,6 +233,7 @@ export function EntityHoverCard({
       >
         {t(lang, 'hover_moreInfo')} <ArrowUpRight size={13} />
       </button>
-    </div>
+    </div>,
+    document.body
   );
 }

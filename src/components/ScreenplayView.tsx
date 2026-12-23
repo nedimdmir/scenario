@@ -380,7 +380,6 @@ export function ScreenplayView({
         <div className="toolbar-group">
           <h2 className="view-title">{t(lang, 'nav_screenplay')}</h2>
           <span className="badge">{pages} p · ~{Math.round(pages)} {t(lang, 'dash_min')}</span>
-          <span className="badge" style={{ color: 'var(--accent)' }}>{t(lang, 'script_doubleTabHint')}</span>
         </div>
         <div className="toolbar-group">
           <button className="btn btn-sm btn-ghost" onClick={() => setShowStages((v) => !v)}>
@@ -500,6 +499,10 @@ export function ScreenplayView({
 
         <div className="script-canvas">
           <div className="script-page">
+            <div style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", fontSize: 11, color: '#64748b', marginBottom: 18, paddingBottom: 10, borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+              <span>{t(lang, 'script_hints')}</span>
+              <span>{t(lang, 'script_doubleTabHint')}</span>
+            </div>
             {project.script.map((block) => {
               const isFocused = focusId === block.id;
               const suggs = getSuggestions(block);
@@ -509,9 +512,7 @@ export function ScreenplayView({
                     (s) => s.category === 'character' && s.name.toLocaleUpperCase(lang === 'tr' ? 'tr-TR' : 'en-US') === block.text.trim().toLocaleUpperCase(lang === 'tr' ? 'tr-TR' : 'en-US')
                   )
                 : undefined;
-              const blockEntities = findEntitiesInText(project.sheets, block.text).filter(
-                (s) => s.id !== matchedChar?.id
-              );
+              const blockEntities = findEntitiesInText(project.sheets, block.text);
 
               return (
                 <div key={block.id} className={`script-block-row ${isFocused ? 'focused' : ''}`}>
@@ -521,15 +522,20 @@ export function ScreenplayView({
                     </span>
                   )}
                   {matchedChar && (
-                    <span
-                      onMouseEnter={(e) => showHover(matchedChar, e.clientX, e.clientY)}
+                    <button
+                      type="button"
+                      title={matchedChar.name}
+                      onMouseEnter={(e) => showHover(matchedChar, e.currentTarget.getBoundingClientRect())}
                       onMouseLeave={scheduleClose}
+                      onClick={() => { clearHover(); onOpenSheet(matchedChar.id); }}
                       style={{
                         position: 'absolute',
                         left: '31%',
                         top: 20,
-                        width: 8,
-                        height: 8,
+                        width: 10,
+                        height: 10,
+                        padding: 0,
+                        border: 'none',
                         borderRadius: '50%',
                         background: matchedChar.color || '#b45309',
                         cursor: 'pointer',
@@ -552,8 +558,7 @@ export function ScreenplayView({
                     value={block.text}
                     placeholder={t(lang, `script_placeholder_${block.type}` as const)}
                     onFocus={() => { setFocusId(block.id); setSuggDismissed(false); }}
-                    onMouseEnter={(e) => { if (matchedChar) showHover(matchedChar, e.clientX, e.clientY); }}
-                    onMouseLeave={() => { if (matchedChar) scheduleClose(); }}
+                    onMouseDown={clearHover}
                     onChange={(e) => { updateBlock(block.id, { text: e.target.value }); setSuggDismissed(false); setSuggIdx(0); }}
                     onKeyDown={(e) => handleKeyDown(e, block)}
                   />
@@ -564,11 +569,11 @@ export function ScreenplayView({
                           key={ent.id}
                           type="button"
                           className="script-entity-chip"
-                          onMouseEnter={(e) => showHover(ent, e.clientX, e.clientY)}
+                          onMouseEnter={(e) => showHover(ent, e.currentTarget.getBoundingClientRect())}
                           onMouseLeave={scheduleClose}
                           onClick={() => { clearHover(); onOpenSheet(ent.id); }}
                         >
-                          <span style={{ width: 6, height: 6, borderRadius: '50%', background: ent.color || '#f5b44b' }} />
+                          <span style={{ width: 6, height: 6, borderRadius: '50%', background: ent.color || '#dfa03f' }} />
                           {ent.name}
                         </button>
                       ))}

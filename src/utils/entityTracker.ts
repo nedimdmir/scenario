@@ -46,7 +46,7 @@ const ALLOWED_TAGS = new Set([
 const ALLOWED_STYLES = new Set([
   'text-align', 'color', 'background-color', 'font-family', 'font-size',
   'font-weight', 'font-style', 'text-decoration', 'line-height',
-  'padding', 'border-radius',
+  'padding', 'padding-left', 'margin-left', 'border-left', 'border-radius',
 ]);
 
 export function sanitizeRichHtml(html: string): string {
@@ -100,6 +100,10 @@ export function sanitizeRichHtml(html: string): string {
     if (tag === 'span') {
       const sheetIdM = rawAttrs.match(/\bdata-sheet-id\s*=\s*(?:"([a-zA-Z0-9_-]+)"|'([a-zA-Z0-9_-]+)')/i);
       if (sheetIdM) safeAttrs.push(`data-sheet-id="${sheetIdM[1] ?? sheetIdM[2]}"`);
+    }
+
+    if ((tag === 'p' || tag === 'div') && /\bdata-dialogue\s*=\s*(?:"true"|'true')/i.test(rawAttrs)) {
+      safeAttrs.push('data-dialogue="true"');
     }
 
     const selfClose = tag === 'br' || tag === 'hr' ? ' /' : '';
@@ -217,10 +221,14 @@ export function findEntitiesInText(sheets: Sheet[], text: string): Sheet[] {
   return found.sort((a, b) => CAT_PRIORITY[a.category] - CAT_PRIORITY[b.category]);
 }
 
-export function findEntityAtOffset(sheets: Sheet[], text: string, offset: number): Sheet | null {
+export function findEntityMatchAtOffset(
+  sheets: Sheet[],
+  text: string,
+  offset: number
+): { sheet: Sheet; start: number; end: number } | null {
   if (!text || offset < 0 || offset > text.length) return null;
   const lower = normalizeForMatch(text);
-  let best: { sheet: Sheet; len: number; prio: number } | null = null;
+  let best: { sheet: Sheet; start: number; end: number; len: number; prio: number } | null = null;
   for (const sheet of sheets) {
     const tokens = getEntityTokens(sheet);
     for (const tok of tokens) {
@@ -231,7 +239,7 @@ export function findEntityAtOffset(sheets: Sheet[], text: string, offset: number
         if (offset >= idx && offset <= idx + tok.length && isBoundaryMatch(lower, idx, tok.length)) {
           const prio = CAT_PRIORITY[sheet.category];
           if (!best || tok.length > best.len || (tok.length === best.len && prio < best.prio)) {
-            best = { sheet, len: tok.length, prio };
+            best = { sheet, start: idx, end: idx + tok.length, len: tok.length, prio };
           }
           break;
         }
@@ -239,7 +247,11 @@ export function findEntityAtOffset(sheets: Sheet[], text: string, offset: number
       }
     }
   }
-  return best?.sheet ?? null;
+  return best ? { sheet: best.sheet, start: best.start, end: best.end } : null;
+}
+
+export function findEntityAtOffset(sheets: Sheet[], text: string, offset: number): Sheet | null {
+  return findEntityMatchAtOffset(sheets, text, offset)?.sheet ?? null;
 }
 
 export function analyzeEntityUsages(project: Project, sheet: Sheet): EntityReport {

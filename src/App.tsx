@@ -37,6 +37,8 @@ import {
   exportScreenplayHtml,
   exportShotListCsv,
   exportStoryboardHtml,
+  generateStoryboardFromChapters,
+  generateStoryboardFromScript,
   importFountain,
 } from './utils/exporters';
 import {
@@ -521,30 +523,34 @@ export default function App() {
   };
 
   const syncScenesToStoryboard = () => {
+    const generated = generateStoryboardFromScript(project);
     const existing = new Set(project.storyboard.map((p) => p.sceneRef.trim().toUpperCase()));
-    const scenes = project.script.filter((b) => b.type === 'scene' && b.text.trim());
-    const added = scenes
-      .filter((s) => !existing.has(s.text.trim().toUpperCase()))
-      .map((s, idx) => ({
-        id: `pan_sync_${Date.now().toString(36)}_${idx}`,
-        shotNumber: `${project.storyboard.length + idx + 1}A`,
-        sceneRef: s.text.trim(),
-        title: s.text.trim(),
-        aspectRatio: project.storyboardAspect,
-        framing: 'WS',
-        angle: 'EYE',
-        movement: 'STATIC',
-        lens: '35mm',
-        durationSec: 4,
-        action: '',
-        audio: '',
-        notes: '',
-      }));
+    const added = generated.filter((p) => !existing.has(p.sceneRef.trim().toUpperCase()));
     if (added.length > 0) {
       updateProject({ storyboard: [...project.storyboard, ...added] });
     }
     notify(`${t(lang, 'script_syncedToast')} (+${added.length})`);
     setSection('storyboard');
+  };
+
+  const handleAutoStoryboardFromBook = () => {
+    const run = () => {
+      const generated = generateStoryboardFromChapters(project);
+      if (generated.length > 0) {
+        updateProject({ storyboard: generated });
+        notify(`${t(lang, 'board_autoDone')} (${generated.length})`);
+      }
+      setSection('storyboard');
+    };
+    if (project.storyboard.length > 0) {
+      setConfirmAction({
+        title: t(lang, 'board_autoGenTitle'),
+        message: t(lang, 'action_confirmReplace'),
+        onConfirm: run,
+      });
+    } else {
+      run();
+    }
   };
 
   const handleImportFountain = async () => {
@@ -638,28 +644,38 @@ export default function App() {
         </div>
 
         <div className="topbar-right">
-          <button className="btn btn-sm btn-icon btn-ghost" disabled={undoStack.length === 0} onClick={handleUndo} title={t(lang, 'ui_undo')}>
-            <Undo2 size={14} />
-          </button>
-          <button className="btn btn-sm btn-icon btn-ghost" disabled={redoStack.length === 0} onClick={handleRedo} title={t(lang, 'ui_redo')}>
-            <Redo2 size={14} />
-          </button>
-          {timerOpen ? (
-            <div className="badge" style={{ gap: 6, padding: '4px 9px', color: timerRunning ? 'var(--accent)' : 'var(--text)' }}>
-              <button style={{ border: 'none', background: 'transparent', padding: 0, color: 'inherit', fontWeight: 700, fontFamily: 'monospace' }} onClick={() => setTimerRunning((r) => !r)}>
-                {formatTimer(timerSec)}
-              </button>
-              <button style={{ border: 'none', background: 'transparent', padding: 0, color: 'var(--text-dim)', fontSize: 10 }} onClick={() => { setTimerRunning(false); setTimerSec(25 * 60); }}>↺</button>
-              <button style={{ border: 'none', background: 'transparent', padding: 0, color: 'var(--text-dim)', fontSize: 11 }} onClick={() => setTimerOpen(false)}>×</button>
-            </div>
-          ) : (
-            <button className="btn btn-sm btn-icon btn-ghost" onClick={() => setTimerOpen(true)} title={t(lang, 'timer_focus')}>
-              <Timer size={14} />
+          <div className="toolbar-group" style={{ gap: 2 }}>
+            <button className="btn btn-sm btn-icon btn-ghost" disabled={undoStack.length === 0} onClick={handleUndo} title={t(lang, 'ui_undo')}>
+              <Undo2 size={14} />
             </button>
-          )}
-          <button className="btn btn-sm btn-ghost" onClick={() => setPaletteOpen(true)} title="Ctrl+K">
-            <Search size={13} /> <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>⌘K</span>
-          </button>
+            <button className="btn btn-sm btn-icon btn-ghost" disabled={redoStack.length === 0} onClick={handleRedo} title={t(lang, 'ui_redo')}>
+              <Redo2 size={14} />
+            </button>
+            {timerOpen ? (
+              <div className="badge" style={{ gap: 6, padding: '3px 8px', color: timerRunning ? 'var(--accent)' : 'var(--text)' }}>
+                <button style={{ border: 'none', background: 'transparent', padding: 0, color: 'inherit', fontWeight: 700, fontFamily: 'monospace' }} onClick={() => setTimerRunning((r) => !r)}>
+                  {formatTimer(timerSec)}
+                </button>
+                <button style={{ border: 'none', background: 'transparent', padding: 0, color: 'var(--text-dim)', fontSize: 10 }} onClick={() => { setTimerRunning(false); setTimerSec(25 * 60); }}>↺</button>
+                <button style={{ border: 'none', background: 'transparent', padding: 0, color: 'var(--text-dim)', fontSize: 11 }} onClick={() => setTimerOpen(false)}>×</button>
+              </div>
+            ) : (
+              <button className="btn btn-sm btn-icon btn-ghost" onClick={() => setTimerOpen(true)} title={t(lang, 'timer_focus')}>
+                <Timer size={14} />
+              </button>
+            )}
+            <button className="btn btn-sm btn-ghost" onClick={() => setPaletteOpen(true)} title="Ctrl+K" style={{ padding: '5px 8px' }}>
+              <Search size={13} />
+            </button>
+            <button
+              className="btn btn-sm btn-icon btn-ghost"
+              onClick={() => setTheme((cur) => (cur === 'dark' ? 'light' : 'dark'))}
+              title={t(lang, 'action_theme')}
+            >
+              {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+            </button>
+          </div>
+          <div className="toolbar-sep" />
           <div className="dropdown" style={{ display: 'inline-flex' }} onClick={(e) => e.stopPropagation()}>
             <button
               className="btn btn-sm btn-primary"
@@ -744,14 +760,6 @@ export default function App() {
           </div>
 
           <button
-            className="btn btn-sm btn-icon"
-            onClick={() => setTheme((cur) => (cur === 'dark' ? 'light' : 'dark'))}
-            title={t(lang, 'action_theme')}
-          >
-            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
-          </button>
-
-          <button
             className={`btn btn-sm ${refOpen ? 'btn-primary' : ''}`}
             onClick={() => setRefOpen((v) => !v)}
           >
@@ -831,6 +839,7 @@ export default function App() {
               onChangeNovelStyle={(novelStyle) => updateProject({ novelStyle })}
               onOpenSheet={openSheet}
               onConvertToScreenplay={handleConvertBookToScreenplay}
+              onAutoStoryboardFromBook={handleAutoStoryboardFromBook}
               onExportMarkdown={exportActions.md}
               onExportDocx={exportActions.docxNovel}
               onExportPdf={exportActions.pdfNovel}

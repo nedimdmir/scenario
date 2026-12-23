@@ -10,6 +10,7 @@ import {
   ChevronDown,
   Clapperboard,
   FileDown,
+  Film,
   Heading2,
   Highlighter,
   Italic,
@@ -28,8 +29,8 @@ import type { Chapter, ChapterStatus, Language, Project, Sheet } from '../types/
 import { t } from '../i18n';
 import { countWords } from '../utils/exporters';
 import {
-  findEntityAtOffset,
   findEntityMatch,
+  findEntityMatchAtOffset,
   findEntitySuggestions,
   markdownToRichHtml,
   stripHtml,
@@ -45,6 +46,7 @@ interface Props {
   onChangeNovelStyle: (style: NonNullable<Project['novelStyle']>) => void;
   onOpenSheet: (sheetId: string) => void;
   onConvertToScreenplay: () => void;
+  onAutoStoryboardFromBook?: () => void;
   onExportMarkdown: () => void;
   onExportDocx: () => void;
   onExportPdf: () => void;
@@ -67,6 +69,7 @@ export function NovelView({
   onChangeNovelStyle,
   onOpenSheet,
   onConvertToScreenplay,
+  onAutoStoryboardFromBook,
   onExportMarkdown,
   onExportDocx,
   onExportPdf,
@@ -89,6 +92,7 @@ export function NovelView({
 
   const editorRef = useRef<HTMLDivElement | null>(null);
   const loadedChapterRef = useRef<string | null>(null);
+  const lastTabRef = useRef<{ time: number; speaker: string | null }>({ time: 0, speaker: null });
   const { hovered, showHover, scheduleClose, cancelClose, clearHover } = useEntityHover();
 
   const novelStyle = project.novelStyle ?? {
@@ -261,6 +265,10 @@ export function NovelView({
         const html = `<span data-sheet-id="${sheet.id}" style="color: ${fg}; background-color: ${palette.bg}; font-weight: 600; padding: 1px 5px; border-radius: 4px">${safeName}</span>&#8203;&nbsp;`;
         document.execCommand('insertHTML', false, html);
         syncHtml();
+        lastTabRef.current = {
+          time: Date.now(),
+          speaker: sheet.category === 'character' ? sheet.name : null,
+        };
       }
     } catch {
       // Ignore stale range edge cases
@@ -276,8 +284,11 @@ export function NovelView({
       const sid = mentionEl.getAttribute('data-sheet-id');
       const matched = sid ? project.sheets.find((s) => s.id === sid) : undefined;
       if (matched) {
-        showHover(matched, e.clientX, e.clientY);
-        return;
+        const r = mentionEl.getBoundingClientRect();
+        if (e.clientX >= r.left - 3 && e.clientX <= r.right + 3 && e.clientY >= r.top - 3 && e.clientY <= r.bottom + 3) {
+          showHover(matched, r);
+          return;
+        }
       }
     }
     const doc = document as Document & {
@@ -300,13 +311,72 @@ export function NovelView({
       }
     }
     if (node && node.nodeType === Node.TEXT_NODE && editorRef.current?.contains(node)) {
-      const matched = findEntityAtOffset(project.sheets, node.nodeValue || '', offset);
-      if (matched) {
-        showHover(matched, e.clientX, e.clientY);
-        return;
+      const hit = findEntityMatchAtOffset(project.sheets, node.nodeValue || '', offset);
+      if (hit) {
+        const wr = document.createRange();
+        wr.setStart(node, hit.start);
+        wr.setEnd(node, hit.end);
+        const r = wr.getBoundingClientRect();
+        if (e.clientX >= r.left - 3 && e.clientX <= r.right + 3 && e.clientY >= r.top - 3 && e.clientY <= r.bottom + 3) {
+          showHover(hit.sheet, r);
+          return;
+        }
       }
     }
     scheduleClose();
+  };
+
+  const getCurrentBlockElement = (): HTMLElement | null => {
+    const sel = window.getSelection();
+    let node: Node | null = sel?.anchorNode ?? null;
+    while (node && node !== editorRef.current) {
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        const tag = (node as HTMLElement).tagName;
+        if (tag === 'P' || tag === 'DIV' || tag === 'BLOCKQUOTE' || tag === 'H1' || tag === 'H2') {
+          return node as HTMLElement;
+        }
+      }
+      node = node.parentNode;
+    }
+    return null;
+  };
+
+  const startBookDialogue = () => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const block = getCurrentBlockElement();
+    const rawLine = (block?.textContent || '').replace(/\u200B/g, '').trim();
+    const speaker =
+      lastTabRef.current.speaker ||
+      characters.find((c) => c.name.toLocaleLowerCase('tr-TR') === rawLine.toLocaleLowerCase('tr-TR'))?.name ||
+      null;
+    lastTabRef.current = { time: 0, speaker: null };
+
+    const p = document.createElement('p');
+    p.setAttribute('data-dialogue', 'true');
+    p.setAttribute('style', 'margin-left: 28px; padding-left: 12px; border-left: 3px solid #c77d0f');
+    const prefixText = speaker && rawLine.toLocaleLowerCase('tr-TR') === speaker.toLocaleLowerCase('tr-TR')
+      ? `${speaker}: — `
+      : '— ';
+    p.textContent = prefixText;
+
+    if (block && block !== editor && (!rawLine || (speaker && rawLine.toLocaleLowerCase('tr-TR') === speaker.toLocaleLowerCase('tr-TR')))) {
+      block.replaceWith(p);
+    } else if (block && block !== editor) {
+      block.after(p);
+    } else {
+      editor.appendChild(p);
+    }
+
+    const sel = window.getSelection();
+    if (sel) {
+      const range = document.createRange();
+      range.selectNodeContents(p);
+      range.collapse(false);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+    syncHtml();
   };
 
   const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -331,6 +401,39 @@ export function NovelView({
         setMentionQuery(null);
         setMentionRange(null);
         return;
+      }
+    }
+
+    if (e.key === 'Tab' && !e.shiftKey) {
+      e.preventDefault();
+      const now = Date.now();
+      if (now - lastTabRef.current.time < 600) {
+        startBookDialogue();
+      } else {
+        lastTabRef.current = { time: now, speaker: null };
+      }
+      return;
+    }
+
+    if (e.key === 'Enter' && !e.shiftKey) {
+      const block = getCurrentBlockElement();
+      if (block && block.getAttribute('data-dialogue') === 'true') {
+        const cleaned = (block.textContent || '').replace(/[\u200B—–-]/g, '').trim();
+        if (!cleaned) {
+          e.preventDefault();
+          const normalP = document.createElement('p');
+          normalP.innerHTML = '<br />';
+          block.replaceWith(normalP);
+          const sel = window.getSelection();
+          if (sel) {
+            const r = document.createRange();
+            r.setStart(normalP, 0);
+            r.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(r);
+          }
+          syncHtml();
+        }
       }
     }
   };
@@ -436,7 +539,7 @@ export function NovelView({
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5, color: 'var(--text-dim)', padding: '0 2px', flexWrap: 'wrap', gap: 6 }}>
-          <span>{t(lang, 'mention_hint')}</span>
+          <span>{t(lang, 'mention_hint')} · {t(lang, 'novel_doubleTabHint')}</span>
           <span>
             {chapterWords.toLocaleString()} {t(lang, 'novel_words')} · ~{Math.max(1, Math.round(chapterWords / 220))} {t(lang, 'novel_readTime')}
             {sessionDelta > 0 ? ` · +${sessionDelta} ${t(lang, 'fmt_sessionWords')}` : ''}
@@ -524,6 +627,7 @@ export function NovelView({
               }
             }}
             onKeyDown={handleEditorKeyDown}
+            onMouseDown={clearHover}
             onMouseMove={handleEditorMouseMove}
             onMouseLeave={scheduleClose}
             onBlur={() => {
@@ -567,7 +671,7 @@ export function NovelView({
                 key={s.id}
                 className="badge"
                 style={{ cursor: 'pointer', padding: '4px 9px', borderColor: s.color || 'var(--border)' }}
-                onMouseEnter={(e) => showHover(s, e.clientX, e.clientY)}
+                onMouseEnter={(e) => showHover(s, e.currentTarget.getBoundingClientRect())}
                 onMouseLeave={scheduleClose}
                 onClick={() => { clearHover(); onOpenSheet(s.id); }}
               >
@@ -604,6 +708,9 @@ export function NovelView({
             {toolsOpen && (
               <div className="dropdown-menu">
                 <button className="dropdown-item" onClick={() => { setToolsOpen(false); onConvertToScreenplay(); }}><Clapperboard size={13} /> {t(lang, 'convert_bookToScript')}</button>
+                {onAutoStoryboardFromBook && (
+                  <button className="dropdown-item" onClick={() => { setToolsOpen(false); onAutoStoryboardFromBook(); }}><Film size={13} /> {t(lang, 'board_autoFromChapters')}</button>
+                )}
                 <div className="dropdown-sep" />
                 <button className="dropdown-item" onClick={() => { setToolsOpen(false); onExportMarkdown(); }}><FileDown size={13} /> .md</button>
                 <button className="dropdown-item" onClick={() => { setToolsOpen(false); onExportDocx(); }}><FileDown size={13} /> .docx</button>

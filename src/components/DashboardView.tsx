@@ -153,7 +153,7 @@ export function DashboardView({
 
   return (
     <div className="scroll-area">
-      <div style={{ maxWidth: 1180, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 22 }}>
+      <div style={{ maxWidth: 'var(--content-max)', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 22 }}>
         {/* Elevated Hero Cover Banner */}
         <div className="dash-banner">
           {project.coverImage && <img src={project.coverImage} alt={project.title} className="dash-banner-img" />}

@@ -298,7 +298,7 @@ export function WorldMapBoardView({
                         }
                       }}
                       onMouseEnter={(e) => {
-                        if (linkedSheet && !pinDragRef.current) showHover(linkedSheet, e.clientX, e.clientY);
+                        if (linkedSheet && !pinDragRef.current) showHover(linkedSheet, e.currentTarget.getBoundingClientRect());
                       }}
                       onMouseLeave={scheduleClose}
                     >

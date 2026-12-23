@@ -143,8 +143,8 @@ export function ProjectHub({
           </div>
           <div>
             <div style={{ fontWeight: 700, fontSize: 16, letterSpacing: '0.01em' }}>{t(lang, 'appName')}</div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-dim)', display: 'flex', alignItems: 'center', gap: 5 }}>
-              <Lock size={11} /> {t(lang, 'hub_vaultNote')}
+            <div style={{ fontSize: 11.5, color: 'var(--text-dim)', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Lock size={11} /> {t(lang, 'hub_vaultNote')} · <span style={{ color: 'var(--success)', fontWeight: 600 }}>{t(lang, 'ui_offlineReady')}</span>
             </div>
           </div>
         </div>

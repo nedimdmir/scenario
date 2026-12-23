@@ -16,12 +16,14 @@ import {
   Search,
   SkipBack,
   SkipForward,
+  Sparkles,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import type { AspectRatio, Language, Project, StoryboardPanel } from '../types/project';
 import { t } from '../i18n';
+import { generateStoryboardFromChapters, generateStoryboardFromScript } from '../utils/exporters';
 import { pickImageFile } from '../utils/storage';
 import { SketchModal } from './SketchModal';
 
@@ -72,6 +74,28 @@ export function StoryboardView({
   const [toolsOpen, setToolsOpen] = useState(false);
   const [addSectionOpen, setAddSectionOpen] = useState(false);
   const [newSectionName, setNewSectionName] = useState('');
+  const [autoOpen, setAutoOpen] = useState(false);
+  const [autoSource, setAutoSource] = useState<'chapters' | 'script'>(
+    project.type === 'screenplay' ? 'script' : 'chapters'
+  );
+
+  const previewAutoPanels = useMemo(() => {
+    if (!autoOpen) return [];
+    return autoSource === 'chapters'
+      ? generateStoryboardFromChapters(project)
+      : generateStoryboardFromScript(project);
+  }, [autoOpen, autoSource, project]);
+
+  const runAutoStoryboard = (replace: boolean) => {
+    const generated = autoSource === 'chapters'
+      ? generateStoryboardFromChapters(project)
+      : generateStoryboardFromScript(project);
+    if (generated.length > 0) {
+      onChangeStoryboard(replace ? generated : [...project.storyboard, ...generated]);
+      setActiveSection('__ALL__');
+    }
+    setAutoOpen(false);
+  };
 
   useEffect(() => {
     if (jumpShotId) {
@@ -265,6 +289,9 @@ export function StoryboardView({
           </button>
           <button className={`btn btn-sm ${viewMode === 'table' ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setViewMode('table')}>
             <List size={13} />
+          </button>
+          <button className="btn btn-sm" onClick={() => setAutoOpen(true)}>
+            <Sparkles size={13} color="var(--accent)" /> {t(lang, 'board_autoGen')}
           </button>
           <button
             className="btn btn-sm"
@@ -495,6 +522,54 @@ export function StoryboardView({
             <div className="modal-footer">
               <button className="btn" onClick={() => setAddSectionOpen(false)}>{t(lang, 'action_cancel')}</button>
               <button className="btn btn-primary" onClick={commitAddSection}>{t(lang, 'action_add')}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {autoOpen && (
+        <div className="modal-backdrop" onClick={() => setAutoOpen(false)}>
+          <div className="modal-box" style={{ maxWidth: 500 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <strong style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                <Sparkles size={15} color="var(--accent)" /> {t(lang, 'board_autoGenTitle')}
+              </strong>
+              <button className="btn btn-ghost btn-icon" onClick={() => setAutoOpen(false)}><X size={15} /></button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                {t(lang, 'board_autoGenDesc')}
+              </p>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <button
+                  type="button"
+                  className={`btn ${autoSource === 'chapters' ? 'btn-primary' : ''}`}
+                  style={{ justifyContent: 'center', padding: '10px 12px' }}
+                  onClick={() => setAutoSource('chapters')}
+                >
+                  {t(lang, 'board_autoFromChapters')}
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${autoSource === 'script' ? 'btn-primary' : ''}`}
+                  style={{ justifyContent: 'center', padding: '10px 12px' }}
+                  onClick={() => setAutoSource('script')}
+                >
+                  {t(lang, 'board_autoFromScript')}
+                </button>
+              </div>
+              <div className="card" style={{ padding: '10px 14px', fontSize: 12.5, color: 'var(--text-muted)' }}>
+                {new Set(previewAutoPanels.map((p) => p.section)).size} {t(lang, 'board_sections')} · <strong>{previewAutoPanels.length}</strong> shots
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button className="btn" onClick={() => setAutoOpen(false)}>{t(lang, 'action_cancel')}</button>
+              <button className="btn" disabled={previewAutoPanels.length === 0} onClick={() => runAutoStoryboard(false)}>
+                {t(lang, 'plot_templateAppend')}
+              </button>
+              <button className="btn btn-primary" disabled={previewAutoPanels.length === 0} onClick={() => runAutoStoryboard(true)}>
+                {t(lang, 'plot_templateReplace')}
+              </button>
             </div>
           </div>
         </div>

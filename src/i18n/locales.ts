@@ -571,6 +571,14 @@ const en = {
   graph_deleteDrawing: 'Delete Drawing',
   map_dragHint: 'Drag: pan · Wheel: zoom · Drag pin: move',
   plot_dragHint: 'Drag cards to reorder or move across acts',
+  novel_doubleTabHint: '2× Tab: Dialogue',
+  board_autoGen: 'Auto Storyboard',
+  board_autoGenTitle: 'Auto-Generate Storyboard',
+  board_autoGenDesc: 'Analyzes your book chapters or screenplay scenes to auto-create section-grouped shots (100% offline).',
+  board_autoFromChapters: 'Generate from Book Chapters',
+  board_autoFromScript: 'Generate from Screenplay Scenes',
+  board_autoDone: 'Auto storyboard generated',
+  ui_offlineReady: 'Offline Ready',
 };
 
 export type TranslationKey = keyof typeof en;
@@ -1141,6 +1149,14 @@ const tr: LocaleDict = {
   graph_deleteDrawing: 'Çizimi Sil',
   map_dragHint: 'Sürükle: gez · Tekerlek: yakınlaş · Pin sürükle: taşı',
   plot_dragHint: 'Kartları sürükleyerek sırasını ve perdesini değiştirin',
+  novel_doubleTabHint: '2× Tab: Diyalog',
+  board_autoGen: 'Otomatik Storyboard',
+  board_autoGenTitle: 'Bölümlerden Otomatik Storyboard',
+  board_autoGenDesc: 'Kitap bölümlerinizi veya senaryo sahnelerinizi analiz ederek bölüm bölüm otomatik çekim kartları oluşturur (tamamen çevrimdışı).',
+  board_autoFromChapters: 'Kitap Bölümlerinden Oluştur',
+  board_autoFromScript: 'Senaryo Sahnelerinden Oluştur',
+  board_autoDone: 'Otomatik storyboard oluşturuldu',
+  ui_offlineReady: 'Çevrimdışı Hazır',
 };
 
 const de: LocaleDict = {
@@ -1439,6 +1455,14 @@ const de: LocaleDict = {
   graph_deleteDrawing: 'Zeichnung löschen',
   map_dragHint: 'Ziehen: bewegen · Mausrad: zoomen · Pin ziehen: verschieben',
   plot_dragHint: 'Karten ziehen, um Reihenfolge oder Akt zu ändern',
+  novel_doubleTabHint: '2× Tab: Dialog',
+  board_autoGen: 'Auto-Storyboard',
+  board_autoGenTitle: 'Storyboard automatisch erstellen',
+  board_autoGenDesc: 'Analysiert Buchkapitel oder Drehbuchszenen und erstellt automatisch gegliederte Einstellungen (100 % offline).',
+  board_autoFromChapters: 'Aus Buchkapiteln erstellen',
+  board_autoFromScript: 'Aus Drehbuchszenen erstellen',
+  board_autoDone: 'Auto-Storyboard erstellt',
+  ui_offlineReady: 'Offline bereit',
 };
 
 const es: LocaleDict = {
@@ -1667,6 +1691,14 @@ const es: LocaleDict = {
   graph_deleteDrawing: 'Eliminar dibujo',
   map_dragHint: 'Arrastrar: mover · Rueda: zoom · Arrastrar pin: mover',
   plot_dragHint: 'Arrastra las tarjetas para reordenarlas o cambiar de acto',
+  novel_doubleTabHint: '2× Tab: Diálogo',
+  board_autoGen: 'Storyboard automático',
+  board_autoGenTitle: 'Generar storyboard automáticamente',
+  board_autoGenDesc: 'Analiza los capítulos del libro o escenas del guion para crear planos por sección (100 % sin conexión).',
+  board_autoFromChapters: 'Generar desde capítulos',
+  board_autoFromScript: 'Generar desde escenas del guion',
+  board_autoDone: 'Storyboard automático generado',
+  ui_offlineReady: 'Listo sin conexión',
 };
 
 const fr: LocaleDict = {
@@ -1895,6 +1927,14 @@ const fr: LocaleDict = {
   graph_deleteDrawing: 'Supprimer le dessin',
   map_dragHint: 'Glisser : déplacer · Molette : zoomer · Glisser épingle : déplacer',
   plot_dragHint: 'Glissez les cartes pour les réorganiser ou changer d’acte',
+  novel_doubleTabHint: '2× Tab : Dialogue',
+  board_autoGen: 'Storyboard auto',
+  board_autoGenTitle: 'Générer le storyboard automatiquement',
+  board_autoGenDesc: 'Analyse vos chapitres ou scènes de scénario pour créer des plans par section (100 % hors ligne).',
+  board_autoFromChapters: 'Générer depuis les chapitres',
+  board_autoFromScript: 'Générer depuis le scénario',
+  board_autoDone: 'Storyboard automatique généré',
+  ui_offlineReady: 'Hors ligne prêt',
 };
 
 export const LOCALES: Record<LanguageCode, LocaleDict> = {

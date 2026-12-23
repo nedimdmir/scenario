@@ -1,4 +1,4 @@
-import type { Project, ScriptBlock, ScriptBlockType } from '../types/project.ts';
+import type { Project, ScriptBlock, ScriptBlockType, StoryboardPanel } from '../types/project.ts';
 import { isRichHtml, sanitizeRichHtml, stripHtml } from './entityTracker.ts';
 
 function uid(prefix = 'id'): string {
@@ -579,7 +579,7 @@ export function convertBookToScreenplay(project: Project): ScriptBlock[] {
       const colonMatch = para.match(/^([A-ZÇĞİÖŞÜÄÖßÉÈÀ][A-ZÇĞİÖŞÜÄÖßÉÈÀa-zçğıöşüäößéèà\s'.]{1,28}):\s*(.+)$/);
       if (colonMatch) {
         const speaker = upper(colonMatch[1].trim());
-        const line = colonMatch[2].replace(/^["“«]|["”»]$/g, '').trim();
+        const line = colonMatch[2].replace(/^[—–-]\s*/, '').replace(/^["“«]|["”»]$/g, '').trim();
         out.push({ id: uid('blk'), type: 'character', text: speaker });
         out.push({ id: uid('blk'), type: 'dialogue', text: line });
         continue;
@@ -621,5 +621,224 @@ export function convertBookToScreenplay(project: Project): ScriptBlock[] {
     out.push({ id: uid('blk'), type: 'scene', text: `${intPrefix} - ${dayLabel}` });
     out.push({ id: uid('blk'), type: 'action', text: '' });
   }
+  return out;
+}
+
+export function makeAutoStoryboardSvg(
+  framing: string,
+  movement: string,
+  title: string,
+  section: string
+): string {
+  const safeTitle = escapeXml((title || 'Shot').slice(0, 44));
+  const safeSection = escapeXml((section || '').slice(0, 38));
+  const safeMeta = escapeXml(`${framing} · ${movement}`);
+  const inner = framing === 'WS' || framing === 'EWS'
+    ? '<rect x="52" y="48" width="536" height="248" rx="6" fill="none" stroke="#dfa03f" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="6 4"/>'
+    : framing === 'CU' || framing === 'MCU'
+      ? '<circle cx="320" cy="146" r="62" fill="none" stroke="#dfa03f" stroke-opacity="0.55" stroke-width="1.8"/><path d="M236 276 Q320 202 404 276" fill="none" stroke="#dfa03f" stroke-opacity="0.45" stroke-width="1.8"/>'
+      : framing === 'INS'
+        ? '<rect x="210" y="96" width="220" height="148" rx="10" fill="none" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="2"/>'
+        : '<rect x="176" y="72" width="288" height="202" rx="8" fill="none" stroke="#dfa03f" stroke-opacity="0.4" stroke-width="1.5" stroke-dasharray="5 4"/>';
+  const moveArrow = movement !== 'STATIC'
+    ? '<line x1="524" y1="54" x2="588" y2="54" stroke="#38bdf8" stroke-width="2"/><polygon points="588,54 578,48 578,60" fill="#38bdf8"/>'
+    : '';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">
+  <rect width="640" height="360" fill="#10141e"/>
+  <g stroke="#ffffff" stroke-opacity="0.07" stroke-width="1">
+    <line x1="213" y1="0" x2="213" y2="360"/>
+    <line x1="427" y1="0" x2="427" y2="360"/>
+    <line x1="0" y1="120" x2="640" y2="120"/>
+    <line x1="0" y1="240" x2="640" y2="240"/>
+  </g>
+  ${inner}
+  ${moveArrow}
+  <rect x="22" y="20" width="128" height="26" rx="5" fill="#1a2130" stroke="#dfa03f" stroke-opacity="0.5"/>
+  <text x="86" y="37" fill="#dfa03f" font-family="sans-serif" font-size="11.5" font-weight="700" text-anchor="middle">${safeMeta}</text>
+  <text x="320" y="308" fill="#eef1f6" font-family="sans-serif" font-size="15" font-weight="600" text-anchor="middle">${safeTitle}</text>
+  <text x="320" y="330" fill="#8b95ad" font-family="sans-serif" font-size="11.5" text-anchor="middle">${safeSection}</text>
+</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+function classifyBeatShot(
+  text: string,
+  items: { name: string }[],
+  isOpening: boolean
+): { framing: string; angle: string; movement: string; lens: string; durationSec: number; audio: string } {
+  const lower = text.toLocaleLowerCase('tr-TR');
+  const colonM = text.match(/^([A-ZÇĞİÖŞÜÄÖßÉÈÀ][A-ZÇĞİÖŞÜÄÖßÉÈÀa-zçğıöşüäößéèà\s'.]{1,28}):\s*(.+)$/);
+  const quoteM = text.match(/["“«]([^"”»]{2,})["”»]/);
+  const isDashDlg = /^[—–-]\s+/.test(text);
+
+  if (isOpening) {
+    return { framing: 'WS', angle: 'EYE', movement: 'STATIC', lens: '24mm', durationSec: 5, audio: '' };
+  }
+  if (colonM) {
+    return {
+      framing: 'MCU',
+      angle: 'EYE',
+      movement: 'STATIC',
+      lens: '50mm',
+      durationSec: Math.max(3, Math.min(8, Math.round(countWords(colonM[2]) / 2.6))),
+      audio: `${colonM[1].trim()}: ${colonM[2].replace(/^[—–-]\s*/, '').trim()}`,
+    };
+  }
+  if (quoteM) {
+    return {
+      framing: 'CU',
+      angle: 'EYE',
+      movement: 'STATIC',
+      lens: '50mm',
+      durationSec: Math.max(3, Math.min(8, Math.round(countWords(quoteM[1]) / 2.6))),
+      audio: quoteM[1].trim(),
+    };
+  }
+  if (isDashDlg) {
+    const dlg = text.replace(/^[—–-]\s+/, '').trim();
+    return {
+      framing: 'MCU',
+      angle: 'EYE',
+      movement: 'STATIC',
+      lens: '50mm',
+      durationSec: Math.max(3, Math.min(8, Math.round(countWords(dlg) / 2.6))),
+      audio: dlg,
+    };
+  }
+  const hasItem = items.some((it) => it.name.trim().length >= 3 && lower.includes(it.name.trim().toLocaleLowerCase('tr-TR')));
+  if (hasItem) {
+    return { framing: 'INS', angle: 'HIGH', movement: 'STATIC', lens: '85mm', durationSec: 3, audio: '' };
+  }
+  if (/(koş|yürü|gir|çık|aç|kapat|dön|yaklaş|fırla|kaça|run|walk|enter|exit|open|turn|chase|drive)/.test(lower)) {
+    return { framing: 'MS', angle: 'EYE', movement: 'TRACK', lens: '35mm', durationSec: 4, audio: '' };
+  }
+  return { framing: 'MS', angle: 'EYE', movement: 'STATIC', lens: '35mm', durationSec: 4, audio: '' };
+}
+
+export function generateStoryboardFromChapters(project: Project): StoryboardPanel[] {
+  const items = project.sheets.filter((s) => s.category === 'item');
+  const out: StoryboardPanel[] = [];
+  const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+
+  project.chapters.forEach((ch, chIdx) => {
+    const secName = (ch.title || `${project.language === 'tr' ? 'Bölüm' : 'Chapter'} ${chIdx + 1}`).trim();
+    const plain = stripHtml(ch.content || '');
+    const rawParts = plain
+      .split(/\n{2,}/)
+      .map((p) => p.trim())
+      .filter((p) => p && !/^#+\s/.test(p));
+
+    const beats: string[] = [];
+    for (const part of rawParts) {
+      if (/^(\*\*\*|\* \* \*|---)$/.test(part)) {
+        beats.push('__BREAK__');
+        continue;
+      }
+      if (beats.length > 0 && beats[beats.length - 1] !== '__BREAK__' && part.length < 48 && !/[:—–"“«]/.test(part) && !/[:—–"“«]/.test(beats[beats.length - 1])) {
+        beats[beats.length - 1] = `${beats[beats.length - 1]} ${part}`;
+      } else {
+        beats.push(part);
+      }
+    }
+
+    const filtered = beats.filter((b) => b !== '__BREAK__');
+    const finalBeats = filtered.length > 0
+      ? beats.slice(0, 10)
+      : [ch.synopsis?.trim() || secName];
+
+    let shotIdx = 0;
+    let nextIsOpening = true;
+    for (const b of finalBeats) {
+      if (b === '__BREAK__') {
+        nextIsOpening = true;
+        continue;
+      }
+      if (shotIdx >= 8) break;
+      const spec = classifyBeatShot(b, items, nextIsOpening);
+      nextIsOpening = false;
+      const shortTitle = b.replace(/\s+/g, ' ').slice(0, 42) + (b.length > 42 ? '…' : '');
+      const shotNumber = `${chIdx + 1}${letters[shotIdx] || shotIdx + 1}`;
+      out.push({
+        id: uid('pan_auto'),
+        shotNumber,
+        sceneRef: secName,
+        section: secName,
+        title: shortTitle,
+        image: makeAutoStoryboardSvg(spec.framing, spec.movement, shortTitle, secName),
+        aspectRatio: project.storyboardAspect,
+        framing: spec.framing,
+        angle: spec.angle,
+        movement: spec.movement,
+        lens: spec.lens,
+        durationSec: spec.durationSec,
+        action: b,
+        audio: spec.audio,
+        notes: '',
+      });
+      shotIdx += 1;
+    }
+  });
+
+  return out;
+}
+
+export function generateStoryboardFromScript(project: Project): StoryboardPanel[] {
+  const items = project.sheets.filter((s) => s.category === 'item');
+  const out: StoryboardPanel[] = [];
+  const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+
+  let sceneIdx = 0;
+  let shotIdx = 0;
+  let currentScene = '';
+  let lastChar = '';
+
+  const pushShot = (text: string, audio: string, isOpening: boolean) => {
+    if (!currentScene) {
+      sceneIdx = 1;
+      currentScene = project.language === 'tr' ? 'SAHNE 1' : 'SCENE 1';
+    }
+    if (shotIdx >= 8) return;
+    const spec = classifyBeatShot(audio || text, items, isOpening);
+    const title = (text || audio || currentScene).replace(/\s+/g, ' ').slice(0, 42);
+    const shotNumber = `${sceneIdx}${letters[shotIdx] || shotIdx + 1}`;
+    out.push({
+      id: uid('pan_sc'),
+      shotNumber,
+      sceneRef: currentScene,
+      section: currentScene,
+      title,
+      image: makeAutoStoryboardSvg(spec.framing, spec.movement, title, currentScene),
+      aspectRatio: project.storyboardAspect,
+      framing: spec.framing,
+      angle: spec.angle,
+      movement: spec.movement,
+      lens: spec.lens,
+      durationSec: spec.durationSec,
+      action: text,
+      audio: audio || spec.audio,
+      notes: '',
+    });
+    shotIdx += 1;
+  };
+
+  for (const blk of project.script) {
+    const txt = blk.text.trim();
+    if (!txt) continue;
+    if (blk.type === 'scene') {
+      sceneIdx += 1;
+      shotIdx = 0;
+      currentScene = txt;
+      lastChar = '';
+      pushShot(txt, '', true);
+    } else if (blk.type === 'character') {
+      lastChar = txt;
+    } else if (blk.type === 'dialogue') {
+      const line = lastChar ? `${lastChar}: ${txt}` : txt;
+      pushShot(lastChar ? `${lastChar} speaks` : txt, line, false);
+    } else if (blk.type === 'action' || blk.type === 'shot') {
+      pushShot(txt, '', false);
+    }
+  }
+
   return out;
 }
