@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  CheckCircle2,
   ChevronDown,
   Copy,
   FileDown,
@@ -24,6 +25,7 @@ import {
 import type { AspectRatio, Language, Project, StoryboardPanel } from '../types/project';
 import { t } from '../i18n';
 import { generateStoryboardFromChapters, generateStoryboardFromScript } from '../utils/exporters';
+import type { StoryboardDensity } from '../utils/exporters';
 import { pickImageFile } from '../utils/storage';
 import { SketchModal } from './SketchModal';
 
@@ -78,21 +80,27 @@ export function StoryboardView({
   const [autoSource, setAutoSource] = useState<'chapters' | 'script'>(
     project.type === 'screenplay' ? 'script' : 'chapters'
   );
+  const [autoDensity, setAutoDensity] = useState<StoryboardDensity>('standard');
+  const [autoScope, setAutoScope] = useState<string>('__ALL__');
 
   const previewAutoPanels = useMemo(() => {
     if (!autoOpen) return [];
     return autoSource === 'chapters'
-      ? generateStoryboardFromChapters(project)
-      : generateStoryboardFromScript(project);
-  }, [autoOpen, autoSource, project]);
+      ? generateStoryboardFromChapters(project, {
+          density: autoDensity,
+          targetChapterId: autoScope === '__ALL__' ? undefined : autoScope,
+        })
+      : generateStoryboardFromScript(project, {
+          density: autoDensity,
+          targetSceneHeading: autoScope === '__ALL__' ? undefined : autoScope,
+        });
+  }, [autoOpen, autoSource, autoDensity, autoScope, project]);
 
   const runAutoStoryboard = (replace: boolean) => {
-    const generated = autoSource === 'chapters'
-      ? generateStoryboardFromChapters(project)
-      : generateStoryboardFromScript(project);
+    const generated = previewAutoPanels;
     if (generated.length > 0) {
       onChangeStoryboard(replace ? generated : [...project.storyboard, ...generated]);
-      setActiveSection('__ALL__');
+      setActiveSection(autoScope === '__ALL__' ? '__ALL__' : (generated[0]?.section || '__ALL__'));
     }
     setAutoOpen(false);
   };
@@ -371,6 +379,14 @@ export function StoryboardView({
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                     <input className="input" style={{ width: 62, fontWeight: 700, color: 'var(--accent)', padding: '4px 6px' }} value={p.shotNumber} onChange={(e) => updatePanel(p.id, { shotNumber: e.target.value })} />
                     <input className="input" style={{ padding: '4px 8px' }} value={p.title} placeholder={t(lang, 'board_panelTitle')} onChange={(e) => updatePanel(p.id, { title: e.target.value })} />
+                    <button
+                      type="button"
+                      className={`btn btn-sm btn-icon ${p.completed ? 'btn-primary' : 'btn-ghost'}`}
+                      title={t(lang, 'board_shotDone')}
+                      onClick={() => updatePanel(p.id, { completed: !p.completed })}
+                    >
+                      <CheckCircle2 size={14} />
+                    </button>
                   </div>
                   <input className="input" style={{ fontSize: 11, padding: '3px 7px', color: 'var(--text-muted)' }} placeholder={t(lang, 'board_sectionName')} value={p.section || ''} onChange={(e) => updatePanel(p.id, { section: e.target.value })} />
                   <div className="board-frame" style={{ aspectRatio: cssAspect(project.storyboardAspect), cursor: 'pointer' }} onClick={() => setSketchPanelId(p.id)}>
@@ -414,6 +430,7 @@ export function StoryboardView({
                   </div>
                   <textarea className="textarea" rows={2} style={{ fontSize: 12, padding: '5px 8px' }} placeholder={t(lang, 'board_action')} value={p.action} onChange={(e) => updatePanel(p.id, { action: e.target.value })} />
                   <input className="input" style={{ fontSize: 11.5, padding: '4px 8px' }} placeholder={t(lang, 'board_audio')} value={p.audio} onChange={(e) => updatePanel(p.id, { audio: e.target.value })} />
+                  <input className="input" style={{ fontSize: 11, padding: '3px 8px', color: 'var(--text-muted)' }} placeholder={t(lang, 'board_equipment')} value={p.equipment || ''} onChange={(e) => updatePanel(p.id, { equipment: e.target.value })} />
                 </div>
               ))}
             </div>
@@ -545,7 +562,7 @@ export function StoryboardView({
                   type="button"
                   className={`btn ${autoSource === 'chapters' ? 'btn-primary' : ''}`}
                   style={{ justifyContent: 'center', padding: '10px 12px' }}
-                  onClick={() => setAutoSource('chapters')}
+                  onClick={() => { setAutoSource('chapters'); setAutoScope('__ALL__'); }}
                 >
                   {t(lang, 'board_autoFromChapters')}
                 </button>
@@ -553,13 +570,46 @@ export function StoryboardView({
                   type="button"
                   className={`btn ${autoSource === 'script' ? 'btn-primary' : ''}`}
                   style={{ justifyContent: 'center', padding: '10px 12px' }}
-                  onClick={() => setAutoSource('script')}
+                  onClick={() => { setAutoSource('script'); setAutoScope('__ALL__'); }}
                 >
                   {t(lang, 'board_autoFromScript')}
                 </button>
               </div>
-              <div className="card" style={{ padding: '10px 14px', fontSize: 12.5, color: 'var(--text-muted)' }}>
-                {new Set(previewAutoPanels.map((p) => p.section)).size} {t(lang, 'board_sections')} · <strong>{previewAutoPanels.length}</strong> shots
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div>
+                  <label className="field-label">{t(lang, 'board_targetScope')}</label>
+                  <select className="select" value={autoScope} onChange={(e) => setAutoScope(e.target.value)}>
+                    <option value="__ALL__">{t(lang, 'board_allSections')}</option>
+                    {autoSource === 'chapters'
+                      ? project.chapters.map((ch) => <option key={ch.id} value={ch.id}>{ch.title}</option>)
+                      : scenes.map((sc) => <option key={sc} value={sc}>{sc}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="field-label">{t(lang, 'board_density')}</label>
+                  <select className="select" value={autoDensity} onChange={(e) => setAutoDensity(e.target.value as StoryboardDensity)}>
+                    <option value="compact">{t(lang, 'board_densityCompact')}</option>
+                    <option value="standard">{t(lang, 'board_densityStandard')}</option>
+                    <option value="detailed">{t(lang, 'board_densityDetailed')}</option>
+                  </select>
+                </div>
+              </div>
+              <div className="card" style={{ padding: '10px 12px', display: 'flex', gap: 12, alignItems: 'center' }}>
+                {previewAutoPanels[0]?.image && (
+                  <img
+                    src={previewAutoPanels[0].image}
+                    alt="preview"
+                    style={{ width: 128, height: 72, objectFit: 'contain', borderRadius: 5, border: '1px solid var(--border)', background: '#0b0f18', flexShrink: 0 }}
+                  />
+                )}
+                <div style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                  <div><strong>{new Set(previewAutoPanels.map((p) => p.section)).size}</strong> {t(lang, 'board_sections')} · <strong>{previewAutoPanels.length}</strong> shots</div>
+                  {previewAutoPanels[0] && (
+                    <div style={{ fontSize: 11.5, color: 'var(--text-dim)', marginTop: 2 }}>
+                      #{previewAutoPanels[0].shotNumber} {previewAutoPanels[0].framing} · {previewAutoPanels[0].lens} · {previewAutoPanels[0].movement}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
             <div className="modal-footer">

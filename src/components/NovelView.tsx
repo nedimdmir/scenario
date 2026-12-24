@@ -6,6 +6,7 @@ import {
   AlignRight,
   ArrowDown,
   ArrowUp,
+  BarChart3,
   Bold,
   ChevronDown,
   Clapperboard,
@@ -14,6 +15,7 @@ import {
   Heading2,
   Highlighter,
   Italic,
+  LayoutGrid,
   List,
   ListOrdered,
   Maximize2,
@@ -24,6 +26,9 @@ import {
   Strikethrough,
   Trash2,
   Underline,
+  Volume2,
+  VolumeX,
+  X,
 } from 'lucide-react';
 import type { Chapter, ChapterStatus, Language, Project, Sheet } from '../types/project';
 import { t } from '../i18n';
@@ -35,6 +40,7 @@ import {
   markdownToRichHtml,
   stripHtml,
 } from '../utils/entityTracker';
+import { analyzeNovel } from '../utils/storyAnalytics';
 import { EntityHoverCard, useEntityHover } from './EntityHoverCard';
 
 interface Props {
@@ -75,6 +81,9 @@ export function NovelView({
   onExportPdf,
 }: Props) {
   const [activeId, setActiveId] = useState<string>(project.chapters[0]?.id ?? '');
+  const [novelView, setNovelView] = useState<'editor' | 'cards'>('editor');
+  const [showAnalytics, setShowAnalytics] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [showMeta, setShowMeta] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -128,6 +137,30 @@ export function NovelView({
     if (mentionQuery === null) return [];
     return findEntitySuggestions(project.sheets, mentionQuery, 7);
   }, [mentionQuery, project.sheets]);
+
+  const novelAnalytics = useMemo(() => analyzeNovel(project), [project]);
+
+  const toggleReadAloud = () => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !active) return;
+    if (isSpeaking) {
+      window.speechSynthesis.cancel();
+      setIsSpeaking(false);
+      return;
+    }
+    const plain = stripHtml(active.content || '');
+    if (!plain) return;
+    const utt = new SpeechSynthesisUtterance(plain.slice(0, 8000));
+    utt.lang = lang === 'tr' ? 'tr-TR' : lang === 'de' ? 'de-DE' : lang === 'es' ? 'es-ES' : lang === 'fr' ? 'fr-FR' : 'en-US';
+    utt.onend = () => setIsSpeaking(false);
+    utt.onerror = () => setIsSpeaking(false);
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utt);
+    setIsSpeaking(true);
+  };
+
+  useEffect(() => () => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+  }, []);
 
   const totalWords = project.chapters.reduce((s, c) => s + countWords(c.content), 0);
   const sessionDelta = Math.max(0, totalWords - sessionBaseWords);
@@ -701,6 +734,20 @@ export function NovelView({
           </span>
         </div>
         <div className="toolbar-group">
+          <button className={`btn btn-sm ${novelView === 'editor' ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setNovelView('editor')}>
+            {t(lang, 'novel_viewEditor')}
+          </button>
+          <button className={`btn btn-sm ${novelView === 'cards' ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setNovelView('cards')}>
+            <LayoutGrid size={13} /> {t(lang, 'novel_viewOutliner')}
+          </button>
+          <button className="btn btn-sm btn-ghost" onClick={() => setShowAnalytics(true)}>
+            <BarChart3 size={13} /> {t(lang, 'analytics_title')}
+          </button>
+          {typeof window !== 'undefined' && 'speechSynthesis' in window && (
+            <button className={`btn btn-sm ${isSpeaking ? 'btn-primary' : 'btn-ghost'}`} onClick={toggleReadAloud} title={t(lang, 'analytics_readAloud')}>
+              {isSpeaking ? <VolumeX size={13} /> : <Volume2 size={13} />}
+            </button>
+          )}
           <div className="dropdown">
             <button className="btn btn-sm" onClick={() => setToolsOpen((v) => !v)}>
               {t(lang, 'ui_tools')} <ChevronDown size={12} />
@@ -781,8 +828,92 @@ export function NovelView({
           </div>
         </aside>
 
-        {editorBody}
+        {novelView === 'cards' ? (
+          <div className="scroll-area">
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 14 }}>
+              {filteredChapters.map((ch) => {
+                const wc = countWords(ch.content);
+                const pov = ch.povCharacterId ? characters.find((c) => c.id === ch.povCharacterId)?.name : '';
+                return (
+                  <div
+                    key={ch.id}
+                    className="card"
+                    style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8, borderTop: `3px solid ${ch.status === 'final' ? 'var(--success)' : ch.status === 'revised' ? 'var(--accent)' : 'var(--border-strong)'}` }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                      <span className="badge" style={{ fontSize: 10 }}>{ch.part || '—'}</span>
+                      <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>{wc} {t(lang, 'novel_words')}</span>
+                    </div>
+                    <input className="input" style={{ fontWeight: 700, padding: '5px 8px' }} value={ch.title} onChange={(e) => updateChapter(ch.id, { title: e.target.value })} />
+                    <textarea className="textarea" rows={3} style={{ fontSize: 12, padding: '5px 8px' }} placeholder={t(lang, 'novel_synopsis')} value={ch.synopsis} onChange={(e) => updateChapter(ch.id, { synopsis: e.target.value })} />
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto' }}>
+                      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        {pov || t(lang, ch.status === 'final' ? 'novel_statusFinal' : ch.status === 'revised' ? 'novel_statusRevised' : 'novel_statusDraft')}
+                      </span>
+                      <button className="btn btn-sm btn-primary" onClick={() => { loadedChapterRef.current = null; setActiveId(ch.id); setNovelView('editor'); }}>
+                        {t(lang, 'action_open')}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : editorBody}
       </div>
+      {showAnalytics && (
+        <div className="modal-backdrop" onClick={() => setShowAnalytics(false)}>
+          <div className="modal-box" style={{ maxWidth: 640 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <strong><BarChart3 size={15} style={{ verticalAlign: 'middle', marginRight: 6 }} />{t(lang, 'analytics_title')}</strong>
+              <button className="btn btn-ghost btn-icon" onClick={() => setShowAnalytics(false)}><X size={15} /></button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
+                <div className="card" style={{ padding: 12 }}>
+                  <div className="field-label">{t(lang, 'novel_words')}</div>
+                  <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--accent)' }}>{novelAnalytics.totalWords.toLocaleString()}</div>
+                </div>
+                <div className="card" style={{ padding: 12 }}>
+                  <div className="field-label">{t(lang, 'analytics_dialogueRatio')}</div>
+                  <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--success)' }}>{novelAnalytics.dialoguePct}%</div>
+                </div>
+                <div className="card" style={{ padding: 12 }}>
+                  <div className="field-label">{t(lang, 'analytics_avgSentence')}</div>
+                  <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--info)' }}>{novelAnalytics.avgSentenceWords}</div>
+                </div>
+                <div className="card" style={{ padding: 12 }}>
+                  <div className="field-label">{t(lang, 'novel_readTime')}</div>
+                  <div style={{ fontSize: 18, fontWeight: 700 }}>{novelAnalytics.readMinutes}</div>
+                </div>
+              </div>
+              <div className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div className="field-label">{t(lang, 'novel_binder')} — Pacing</div>
+                {novelAnalytics.chapterPacing.map((cp) => {
+                  const maxW = Math.max(1, ...novelAnalytics.chapterPacing.map((x) => x.words));
+                  return (
+                    <div key={cp.id} style={{ display: 'grid', gridTemplateColumns: '190px 1fr 56px', gap: 8, alignItems: 'center', fontSize: 12 }}>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cp.title}</span>
+                      <div className="progress-bar" style={{ marginTop: 0 }}><div className="progress-fill" style={{ width: `${Math.round((cp.words / maxW) * 100)}%` }} /></div>
+                      <span style={{ textAlign: 'right', color: 'var(--text-dim)' }}>{cp.words}</span>
+                    </div>
+                  );
+                })}
+              </div>
+              {novelAnalytics.repeatedWords.length > 0 && (
+                <div className="card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div className="field-label">{t(lang, 'analytics_repeatedWords')}</div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {novelAnalytics.repeatedWords.map((rw) => (
+                      <span key={rw.word} className="badge">{rw.word} <strong>×{rw.count}</strong></span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
       {hovered && (
         <EntityHoverCard
           sheet={hovered.sheet}

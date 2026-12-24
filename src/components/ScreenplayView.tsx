@@ -14,12 +14,15 @@ import {
   Search,
   Square,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import type { Language, NavSection, Project, ScriptBlock, ScriptBlockType, Sheet } from '../types/project';
 import { t } from '../i18n';
 import { estimateScriptPages } from '../utils/exporters';
 import { findEntitiesInText, findEntitySuggestions } from '../utils/entityTracker';
+import { analyzeScreenplay } from '../utils/storyAnalytics';
 import { EntityHoverCard, useEntityHover } from './EntityHoverCard';
 
 interface Props {
@@ -94,6 +97,44 @@ export function ScreenplayView({
   const [sceneSearch, setSceneSearch] = useState('');
   const [suggIdx, setSuggIdx] = useState(0);
   const [suggDismissed, setSuggDismissed] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+
+  const scriptAnalytics = useMemo(() => analyzeScreenplay(project), [project]);
+
+  const toggleTableRead = () => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (isSpeaking) {
+      window.speechSynthesis.cancel();
+      setIsSpeaking(false);
+      return;
+    }
+    const text = project.script.map((b) => b.text.trim()).filter(Boolean).join('. ');
+    if (!text) return;
+    const utt = new SpeechSynthesisUtterance(text.slice(0, 8000));
+    utt.lang = lang === 'tr' ? 'tr-TR' : lang === 'de' ? 'de-DE' : lang === 'es' ? 'es-ES' : lang === 'fr' ? 'fr-FR' : 'en-US';
+    utt.onend = () => setIsSpeaking(false);
+    utt.onerror = () => setIsSpeaking(false);
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utt);
+    setIsSpeaking(true);
+  };
+
+  useEffect(() => () => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+  }, []);
+
+  const moveSceneGroup = (sceneIdxInList: number, dir: -1 | 1) => {
+    const targetIdx = sceneIdxInList + dir;
+    if (sceneIdxInList < 0 || targetIdx < 0 || targetIdx >= scenes.length) return;
+    const ranges = scenes.map((sc, i) => ({
+      start: sc.idx,
+      end: i + 1 < scenes.length ? scenes[i + 1].idx : project.script.length,
+    }));
+    const prefix = project.script.slice(0, ranges[0].start);
+    const groups = ranges.map((r) => project.script.slice(r.start, r.end));
+    [groups[sceneIdxInList], groups[targetIdx]] = [groups[targetIdx], groups[sceneIdxInList]];
+    onChangeScript([...prefix, ...groups.flat()]);
+  };
 
   const inputRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const lastTabRef = useRef<{ time: number; blockId: string }>({ time: 0, blockId: '' });
@@ -480,20 +521,32 @@ export function ScreenplayView({
             </div>
           </div>
           <div className="pane-list">
-            {filteredScenes.map(({ block }) => (
-              <button
-                key={block.id}
-                className={`list-row ${focusId === block.id ? 'active' : ''}`}
-                onClick={() => scrollToBlock(block.id)}
-              >
-                <span style={{ color: 'var(--accent)', fontWeight: 700, fontSize: 11, minWidth: 20 }}>
-                  {sceneNumMap.get(block.id)}
-                </span>
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12 }}>
-                  {block.text.trim() || t(lang, 'script_emptyScene')}
-                </span>
-              </button>
-            ))}
+            {filteredScenes.map(({ block }) => {
+              const sIdx = scenes.findIndex((s) => s.block.id === block.id);
+              return (
+                <div
+                  key={block.id}
+                  className={`list-row ${focusId === block.id ? 'active' : ''}`}
+                  style={{ gap: 5, padding: '7px 8px' }}
+                  onClick={() => scrollToBlock(block.id)}
+                >
+                  <span style={{ color: 'var(--accent)', fontWeight: 700, fontSize: 11, minWidth: 18 }}>
+                    {sceneNumMap.get(block.id)}
+                  </span>
+                  <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12 }}>
+                    {block.text.trim() || t(lang, 'script_emptyScene')}
+                  </span>
+                  <div style={{ display: 'flex', gap: 1, flexShrink: 0 }}>
+                    <button className="btn btn-ghost btn-icon" style={{ padding: 2 }} disabled={sIdx <= 0} onClick={(e) => { e.stopPropagation(); moveSceneGroup(sIdx, -1); }}>
+                      <ChevronUp size={11} />
+                    </button>
+                    <button className="btn btn-ghost btn-icon" style={{ padding: 2 }} disabled={sIdx < 0 || sIdx >= scenes.length - 1} onClick={(e) => { e.stopPropagation(); moveSceneGroup(sIdx, 1); }}>
+                      <ChevronDown size={11} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </aside>
 
@@ -639,23 +692,54 @@ export function ScreenplayView({
       {/* Breakdown & Analytics Modal */}
       {showBreakdown && (
         <div className="modal-backdrop" onClick={() => setShowBreakdown(false)}>
-          <div className="modal-box" style={{ maxWidth: 600 }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal-box" style={{ maxWidth: 660 }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <strong><BarChart3 size={15} style={{ verticalAlign: 'middle', marginRight: 6 }} />{t(lang, 'script_breakdown')}</strong>
-              <button className="btn btn-ghost btn-icon" onClick={() => setShowBreakdown(false)}><X size={15} /></button>
+              <strong><BarChart3 size={15} style={{ verticalAlign: 'middle', marginRight: 6 }} />{t(lang, 'script_breakdown')} & {t(lang, 'analytics_title')}</strong>
+              <div className="toolbar-group">
+                {typeof window !== 'undefined' && 'speechSynthesis' in window && (
+                  <button className={`btn btn-sm ${isSpeaking ? 'btn-primary' : ''}`} onClick={toggleTableRead}>
+                    {isSpeaking ? <VolumeX size={13} /> : <Volume2 size={13} />} {isSpeaking ? t(lang, 'analytics_stopRead') : t(lang, 'analytics_readAloud')}
+                  </button>
+                )}
+                <button className="btn btn-ghost btn-icon" onClick={() => setShowBreakdown(false)}><X size={15} /></button>
+              </div>
             </div>
-            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <div className="card">
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+                <div className="card" style={{ padding: 12 }}>
                   <div className="field-label">{t(lang, 'script_intExt')}</div>
                   <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--accent)' }}>{breakdown.intCount} / {breakdown.extCount}</div>
                 </div>
-                <div className="card">
+                <div className="card" style={{ padding: 12 }}>
                   <div className="field-label">{t(lang, 'script_dayNight')}</div>
                   <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--info)' }}>{breakdown.dayCount} / {breakdown.nightCount}</div>
                 </div>
+                <div className="card" style={{ padding: 12 }}>
+                  <div className="field-label">{t(lang, 'analytics_dialogueRatio')}</div>
+                  <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--success)' }}>{scriptAnalytics.dialoguePct}% / {scriptAnalytics.actionPct}%</div>
+                </div>
               </div>
-              <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 14 }}>
+                <div className="field-label">{t(lang, 'script_scenes')} — Pacing</div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 160, overflowY: 'auto' }}>
+                  {scriptAnalytics.scenePacing.map((sp, idx) => {
+                    const maxW = Math.max(1, ...scriptAnalytics.scenePacing.map((x) => x.words));
+                    return (
+                      <button
+                        key={sp.blockId}
+                        type="button"
+                        onClick={() => { setShowBreakdown(false); scrollToBlock(sp.blockId); }}
+                        style={{ display: 'grid', gridTemplateColumns: '200px 1fr 64px', gap: 8, alignItems: 'center', border: 'none', background: 'transparent', padding: '2px 0', textAlign: 'left' }}
+                      >
+                        <span style={{ fontSize: 11.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{idx + 1}. {sp.title}</span>
+                        <div className="progress-bar" style={{ marginTop: 0 }}><div className="progress-fill" style={{ width: `${Math.round((sp.words / maxW) * 100)}%`, background: 'var(--info)' }} /></div>
+                        <span style={{ fontSize: 11, textAlign: 'right', color: 'var(--text-dim)' }}>{sp.pages}p</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 14 }}>
                 <div className="field-label">{t(lang, 'script_castLines')}</div>
                 {breakdown.cast.length === 0 ? (
                   <div style={{ color: 'var(--text-dim)', fontSize: 13 }}>—</div>

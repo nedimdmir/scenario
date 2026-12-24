@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
+  CalendarDays,
   ChevronDown,
   Clapperboard,
   Download,
@@ -30,11 +31,14 @@ import { createSampleProject } from './data/sampleProject';
 import {
   convertBookToScreenplay,
   exportFDX,
+  exportFloorPlanSvg,
   exportFountain,
   exportGraphSvg,
   exportNovelHtml,
   exportNovelMarkdown,
   exportScreenplayHtml,
+  exportShootingScheduleCsv,
+  exportShootingScheduleHtml,
   exportShotListCsv,
   exportStoryboardHtml,
   generateStoryboardFromChapters,
@@ -80,6 +84,7 @@ import { BibleSheetsView } from './components/BibleSheetsView';
 import { CharacterDesignerView } from './components/CharacterDesignerView';
 import { VisualGraphView } from './components/VisualGraphView';
 import { WorldMapBoardView } from './components/WorldMapBoardView';
+import { ProductionView } from './components/ProductionView';
 import { PlotBoardView } from './components/PlotBoardView';
 import { QuickReferenceDrawer } from './components/QuickReferenceDrawer';
 import { CommandPalette } from './components/CommandPalette';
@@ -515,6 +520,8 @@ export default function App() {
     novelHtml: () => exportTextFile(exportNovelHtml(project), `${base}-book.html`, 'HTML', ['html']),
     csvShots: () => exportTextFile(exportShotListCsv(project), `${base}-shotlist.csv`, 'CSV', ['csv']),
     svgGraph: () => exportTextFile(exportGraphSvg(project), `${base}-relations.svg`, 'SVG', ['svg']),
+    pdfSchedule: () => exportPdfDocument(exportShootingScheduleHtml(project), `${base}-shooting-plan.pdf`, true),
+    csvSchedule: () => exportTextFile(exportShootingScheduleCsv(project), `${base}-shooting-plan.csv`, 'CSV', ['csv']),
     scnproj: async () => {
       await vaultSaveProject(project, activePw);
       const res = await vaultExportPackage(project.id, `${base}.scnproj`);
@@ -615,6 +622,7 @@ export default function App() {
       title: t(lang, 'ui_navPlan'),
       items: [
         { id: 'storyboard', icon: <Film size={16} />, label: t(lang, 'nav_storyboard'), count: project.storyboard.length },
+        { id: 'production', icon: <CalendarDays size={16} />, label: t(lang, 'nav_production'), count: (project.shootingSchedule ?? []).length },
         { id: 'plot', icon: <Kanban size={16} />, label: t(lang, 'nav_plot'), count: project.beats.length },
       ],
     },
@@ -911,6 +919,20 @@ export default function App() {
               onChangeMaps={(worldMaps) => updateProject({ worldMaps })}
               onChangeMoodboard={(moodboard) => updateProject({ moodboard })}
               onOpenSheet={openSheet}
+            />
+          )}
+          {section === 'production' && (
+            <ProductionView
+              project={project}
+              lang={lang}
+              onChangeSchedule={(shootingSchedule) => updateProject({ shootingSchedule })}
+              onChangeFloorPlans={(floorPlans) => updateProject({ floorPlans })}
+              onChangeBreakdowns={(sceneBreakdowns) => updateProject({ sceneBreakdowns })}
+              onExportSchedulePdf={exportActions.pdfSchedule}
+              onExportScheduleCsv={exportActions.csvSchedule}
+              onExportFloorPlanSvg={(plan) =>
+                exportTextFile(exportFloorPlanSvg(plan), `${base}-${slugifyFilename(plan.name)}.svg`, 'SVG', ['svg'])
+              }
             />
           )}
           {section === 'plot' && (

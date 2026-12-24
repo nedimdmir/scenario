@@ -1,6 +1,6 @@
 [package]
 name = "scenario-studio"
-version = "2.5.0"
+version = "2.6.0"
 description = "All-in-one Screenwriting, Novel Writing, Worldbuilding, Character Design & Storyboarding Studio"
 authors = ["Nedim <nedimdmir@users.noreply.github.com>"]
 edition = "2021"

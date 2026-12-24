@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
+  CalendarDays,
   Clapperboard,
   Film,
   Globe,
@@ -124,6 +125,7 @@ export function DashboardView({
     { sec: 'screenplay', icon: <Clapperboard size={18} />, label: t(lang, 'nav_screenplay'), meta: `${sceneCount} ${t(lang, 'dash_scenes')}` },
     { sec: 'novel', icon: <BookOpen size={18} />, label: t(lang, 'nav_novel'), meta: `${project.chapters.length} ${t(lang, 'dash_chapters')}` },
     { sec: 'storyboard', icon: <Film size={18} />, label: t(lang, 'nav_storyboard'), meta: `${project.storyboard.length} shots` },
+    { sec: 'production', icon: <CalendarDays size={18} />, label: t(lang, 'nav_production'), meta: `${(project.shootingSchedule ?? []).length} strips` },
     { sec: 'sheets', icon: <Layers size={18} />, label: t(lang, 'nav_sheets'), meta: `${project.sheets.length} ${t(lang, 'sheet_count')}` },
     { sec: 'characterDesigner', icon: <Palette size={18} />, label: t(lang, 'nav_charDesigner'), meta: `${characters.length} cast` },
     { sec: 'graph', icon: <Network size={18} />, label: t(lang, 'nav_graph'), meta: `${project.graph.nodes.length} nodes` },

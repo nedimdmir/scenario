@@ -6,17 +6,24 @@ import {
   countWords,
   estimateScriptPages,
   exportFDX,
+  exportFloorPlanSvg,
   exportFountain,
   exportGraphSvg,
   exportNovelHtml,
   exportNovelMarkdown,
   exportScreenplayHtml,
+  exportShootingScheduleCsv,
+  exportShootingScheduleHtml,
   exportShotListCsv,
   exportStoryboardHtml,
   generateStoryboardFromChapters,
   generateStoryboardFromScript,
   importFountain,
 } from '../src/utils/exporters.ts';
+import {
+  analyzeNovel,
+  analyzeScreenplay,
+} from '../src/utils/storyAnalytics.ts';
 import {
   analyzeEntityUsages,
   findEntitiesInText,
@@ -372,4 +379,74 @@ test('dialogue HTML styles survive sanitizer and auto storyboard generates offli
   assert.ok(scPanels.length >= 3);
   assert.equal(scPanels[0].framing, 'WS');
   assert.ok(scPanels.some((x) => x.audio.includes('DENİZ')));
+});
+
+test('cinematic auto-storyboard splits long paragraphs, respects density & scope, and production/analytics helpers work', () => {
+  const p = {
+    ...makeFixture(),
+    sheets: [
+      { id: 'c1', category: 'character', name: 'Deniz', subtitle: '', tags: [], summary: '', fields: {}, customFields: [], gallery: [], linkedIds: [], color: '#dfa03f' },
+      { id: 'c2', category: 'character', name: 'Aras', subtitle: '', tags: [], summary: '', fields: {}, customFields: [], gallery: [], linkedIds: [], color: '#38bdf8' },
+      { id: 'i1', category: 'item', name: 'Pusula', subtitle: '', tags: [], summary: '', fields: {}, customFields: [], gallery: [], linkedIds: [] },
+    ],
+    chapters: [
+      {
+        id: 'ch1',
+        part: 'Part I',
+        title: 'Uzay İstasyonu',
+        synopsis: '',
+        content: '<p>Deniz gece karanlığında uzay istasyonunun koridorunda sessizce yürüdü. Metal kapı aniden açıldı ve alarm ışıkları yandı. Aras elindeki tabancayı kaldırdı ve ona doğru baktı. Deniz ile Aras arasındaki gerilim büyüdü. "Bu Pusula benim!" diye fısıldadı Aras. Deniz masaya doğru yavaşça yaklaştı.</p>',
+        status: 'draft',
+        notes: '',
+      },
+      {
+        id: 'ch2',
+        part: 'Part I',
+        title: 'Bölüm 2',
+        synopsis: 'Kısa özet',
+        content: '<p>Deniz gemiden ayrıldı.</p>',
+        status: 'draft',
+        notes: '',
+      },
+    ],
+    shootingSchedule: [
+      {
+        id: 'st1', shootDay: 1, order: 1, sceneNumber: '1', sceneHeading: 'İÇ. <İSTASYON> - GECE',
+        intExt: 'INT', timeOfDay: 'NIGHT', location: 'Avalon', cast: ['Deniz', 'Aras'],
+        estMinutes: 60, status: 'planned', equipment: 'ARRI', notes: '',
+      },
+    ],
+  };
+
+  const compact = generateStoryboardFromChapters(p, { density: 'compact', targetChapterId: 'ch1' });
+  const detailed = generateStoryboardFromChapters(p, { density: 'detailed', targetChapterId: 'ch1' });
+  assert.ok(compact.length <= 3);
+  assert.ok(detailed.length >= 4, 'Long single paragraph must split into multiple shots');
+  assert.ok(detailed.every((s) => s.section === 'Uzay İstasyonu'));
+  assert.ok(detailed.some((s) => s.image?.includes('ellipse') || s.image?.includes('circle') || s.image?.includes('path')));
+
+  const schedHtml = exportShootingScheduleHtml(p);
+  assert.ok(schedHtml.includes('&lt;İSTASYON&gt;'));
+  assert.ok(!schedHtml.includes('<İSTASYON>'));
+  const schedCsv = exportShootingScheduleCsv(p);
+  assert.ok(schedCsv.includes('"Deniz; Aras"'));
+
+  const fpSvg = exportFloorPlanSvg({
+    id: 'fp1', name: 'Test Plan', sceneRef: '1',
+    items: [
+      { id: 'f1', kind: 'camera', label: 'CAM A', x: 100, y: 200, rotation: 0, color: '#dfa03f', lens: '24mm' },
+      { id: 'f2', kind: 'actor', label: 'Deniz <1>', x: 300, y: 200, rotation: 180, color: '#38bdf8' },
+    ],
+  });
+  assert.ok(fpSvg.includes('<svg'));
+  assert.ok(fpSvg.includes('Deniz &lt;1&gt;'));
+
+  const sp = analyzeScreenplay(p);
+  assert.ok(sp.scenePacing.length >= 1);
+  assert.ok(sp.dialoguePct > 0);
+
+  const nv = analyzeNovel(p);
+  assert.ok(nv.totalWords > 20);
+  assert.ok(nv.dialoguePct > 0);
+  assert.ok(nv.avgSentenceWords > 0);
 });

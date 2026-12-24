@@ -1,5 +1,11 @@
-import type { Project, ScriptBlock, ScriptBlockType, StoryboardPanel } from '../types/project.ts';
+import type { FloorPlan, Project, ScriptBlock, ScriptBlockType } from '../types/project.ts';
 import { isRichHtml, sanitizeRichHtml, stripHtml } from './entityTracker.ts';
+export {
+  generateStoryboardFromChapters,
+  generateStoryboardFromScript,
+  renderStoryboardFrameSvg,
+} from './autoStoryboard.ts';
+export type { AutoStoryboardOptions, StoryboardDensity } from './autoStoryboard.ts';
 
 function uid(prefix = 'id'): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
@@ -624,221 +630,111 @@ export function convertBookToScreenplay(project: Project): ScriptBlock[] {
   return out;
 }
 
-export function makeAutoStoryboardSvg(
-  framing: string,
-  movement: string,
-  title: string,
-  section: string
-): string {
-  const safeTitle = escapeXml((title || 'Shot').slice(0, 44));
-  const safeSection = escapeXml((section || '').slice(0, 38));
-  const safeMeta = escapeXml(`${framing} · ${movement}`);
-  const inner = framing === 'WS' || framing === 'EWS'
-    ? '<rect x="52" y="48" width="536" height="248" rx="6" fill="none" stroke="#dfa03f" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="6 4"/>'
-    : framing === 'CU' || framing === 'MCU'
-      ? '<circle cx="320" cy="146" r="62" fill="none" stroke="#dfa03f" stroke-opacity="0.55" stroke-width="1.8"/><path d="M236 276 Q320 202 404 276" fill="none" stroke="#dfa03f" stroke-opacity="0.45" stroke-width="1.8"/>'
-      : framing === 'INS'
-        ? '<rect x="210" y="96" width="220" height="148" rx="10" fill="none" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="2"/>'
-        : '<rect x="176" y="72" width="288" height="202" rx="8" fill="none" stroke="#dfa03f" stroke-opacity="0.4" stroke-width="1.5" stroke-dasharray="5 4"/>';
-  const moveArrow = movement !== 'STATIC'
-    ? '<line x1="524" y1="54" x2="588" y2="54" stroke="#38bdf8" stroke-width="2"/><polygon points="588,54 578,48 578,60" fill="#38bdf8"/>'
-    : '';
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">
-  <rect width="640" height="360" fill="#10141e"/>
-  <g stroke="#ffffff" stroke-opacity="0.07" stroke-width="1">
-    <line x1="213" y1="0" x2="213" y2="360"/>
-    <line x1="427" y1="0" x2="427" y2="360"/>
-    <line x1="0" y1="120" x2="640" y2="120"/>
-    <line x1="0" y1="240" x2="640" y2="240"/>
-  </g>
-  ${inner}
-  ${moveArrow}
-  <rect x="22" y="20" width="128" height="26" rx="5" fill="#1a2130" stroke="#dfa03f" stroke-opacity="0.5"/>
-  <text x="86" y="37" fill="#dfa03f" font-family="sans-serif" font-size="11.5" font-weight="700" text-anchor="middle">${safeMeta}</text>
-  <text x="320" y="308" fill="#eef1f6" font-family="sans-serif" font-size="15" font-weight="600" text-anchor="middle">${safeTitle}</text>
-  <text x="320" y="330" fill="#8b95ad" font-family="sans-serif" font-size="11.5" text-anchor="middle">${safeSection}</text>
-</svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+export function exportShootingScheduleHtml(project: Project): string {
+  const strips = [...(project.shootingSchedule ?? [])].sort(
+    (a, b) => a.shootDay - b.shootDay || a.order - b.order
+  );
+  const days = new Map<number, typeof strips>();
+  for (const s of strips) {
+    if (!days.has(s.shootDay)) days.set(s.shootDay, []);
+    days.get(s.shootDay)!.push(s);
+  }
+  const dayBlocks = Array.from(days.entries())
+    .map(([day, items]) => {
+      const totalMin = items.reduce((sum, x) => sum + (Number(x.estMinutes) || 0), 0);
+      const rows = items
+        .map(
+          (st) => `<tr>
+            <td><strong>${escapeHtml(st.sceneNumber)}</strong></td>
+            <td>${escapeHtml(st.intExt)}</td>
+            <td>${escapeHtml(st.timeOfDay)}</td>
+            <td><strong>${escapeHtml(st.sceneHeading)}</strong><br/><span class="muted">${escapeHtml(st.location)}</span></td>
+            <td>${escapeHtml(st.cast.join(', '))}</td>
+            <td>${escapeHtml(String(st.estMinutes))}m</td>
+            <td>${escapeHtml(st.equipment || '—')}</td>
+            <td>${escapeHtml(st.status.toUpperCase())}</td>
+          </tr>`
+        )
+        .join('\n');
+      return `<section class="day">
+        <h2>Day ${day} <span class="muted">— ${items.length} scenes · ${(totalMin / 60).toFixed(1)} hrs (${totalMin} min)</span></h2>
+        <table>
+          <thead><tr><th>#</th><th>I/E</th><th>Time</th><th>Scene / Location</th><th>Cast</th><th>Est.</th><th>Equipment</th><th>Status</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </section>`;
+    })
+    .join('\n');
+
+  return `<!doctype html>
+<html lang="${escapeHtml(project.language)}">
+<head>
+<meta charset="utf-8" />
+<title>${escapeHtml(project.title)} — Shooting Schedule</title>
+<style>
+  @page { size: A4 landscape; margin: 14mm; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #111; margin: 0; font-size: 11px; }
+  h1 { margin: 0 0 4px; font-size: 20px; }
+  .sub { color: #555; margin-bottom: 16px; }
+  .day { margin-bottom: 18px; page-break-inside: avoid; }
+  h2 { font-size: 13px; margin: 0 0 6px; padding: 5px 10px; background: #171b26; color: #fff; border-radius: 4px; }
+  .muted { color: #64748b; font-weight: 400; font-size: 10px; }
+  h2 .muted { color: #cbd5e1; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; font-size: 10px; text-transform: uppercase; }
+</style>
+</head>
+<body>
+  <h1>${escapeHtml(project.title)} — Shooting Schedule</h1>
+  <div class="sub">${escapeHtml(project.author)} · ${strips.length} scenes scheduled</div>
+  ${dayBlocks || '<p>No shooting strips scheduled yet.</p>'}
+</body>
+</html>`;
 }
 
-function classifyBeatShot(
-  text: string,
-  items: { name: string }[],
-  isOpening: boolean
-): { framing: string; angle: string; movement: string; lens: string; durationSec: number; audio: string } {
-  const lower = text.toLocaleLowerCase('tr-TR');
-  const colonM = text.match(/^([A-ZÇĞİÖŞÜÄÖßÉÈÀ][A-ZÇĞİÖŞÜÄÖßÉÈÀa-zçğıöşüäößéèà\s'.]{1,28}):\s*(.+)$/);
-  const quoteM = text.match(/["“«]([^"”»]{2,})["”»]/);
-  const isDashDlg = /^[—–-]\s+/.test(text);
-
-  if (isOpening) {
-    return { framing: 'WS', angle: 'EYE', movement: 'STATIC', lens: '24mm', durationSec: 5, audio: '' };
-  }
-  if (colonM) {
-    return {
-      framing: 'MCU',
-      angle: 'EYE',
-      movement: 'STATIC',
-      lens: '50mm',
-      durationSec: Math.max(3, Math.min(8, Math.round(countWords(colonM[2]) / 2.6))),
-      audio: `${colonM[1].trim()}: ${colonM[2].replace(/^[—–-]\s*/, '').trim()}`,
-    };
-  }
-  if (quoteM) {
-    return {
-      framing: 'CU',
-      angle: 'EYE',
-      movement: 'STATIC',
-      lens: '50mm',
-      durationSec: Math.max(3, Math.min(8, Math.round(countWords(quoteM[1]) / 2.6))),
-      audio: quoteM[1].trim(),
-    };
-  }
-  if (isDashDlg) {
-    const dlg = text.replace(/^[—–-]\s+/, '').trim();
-    return {
-      framing: 'MCU',
-      angle: 'EYE',
-      movement: 'STATIC',
-      lens: '50mm',
-      durationSec: Math.max(3, Math.min(8, Math.round(countWords(dlg) / 2.6))),
-      audio: dlg,
-    };
-  }
-  const hasItem = items.some((it) => it.name.trim().length >= 3 && lower.includes(it.name.trim().toLocaleLowerCase('tr-TR')));
-  if (hasItem) {
-    return { framing: 'INS', angle: 'HIGH', movement: 'STATIC', lens: '85mm', durationSec: 3, audio: '' };
-  }
-  if (/(koş|yürü|gir|çık|aç|kapat|dön|yaklaş|fırla|kaça|run|walk|enter|exit|open|turn|chase|drive)/.test(lower)) {
-    return { framing: 'MS', angle: 'EYE', movement: 'TRACK', lens: '35mm', durationSec: 4, audio: '' };
-  }
-  return { framing: 'MS', angle: 'EYE', movement: 'STATIC', lens: '35mm', durationSec: 4, audio: '' };
+export function exportShootingScheduleCsv(project: Project): string {
+  const header = ['Day', 'Scene #', 'INT/EXT', 'Time', 'Heading', 'Location', 'Cast', 'Est Minutes', 'Status', 'Equipment', 'Notes'];
+  const esc = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const rows = [...(project.shootingSchedule ?? [])]
+    .sort((a, b) => a.shootDay - b.shootDay || a.order - b.order)
+    .map((s) =>
+      [s.shootDay, s.sceneNumber, s.intExt, s.timeOfDay, s.sceneHeading, s.location, s.cast.join('; '), s.estMinutes, s.status, s.equipment, s.notes]
+        .map(esc)
+        .join(',')
+    );
+  return [header.map(esc).join(','), ...rows].join('\r\n');
 }
 
-export function generateStoryboardFromChapters(project: Project): StoryboardPanel[] {
-  const items = project.sheets.filter((s) => s.category === 'item');
-  const out: StoryboardPanel[] = [];
-  const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
-
-  project.chapters.forEach((ch, chIdx) => {
-    const secName = (ch.title || `${project.language === 'tr' ? 'Bölüm' : 'Chapter'} ${chIdx + 1}`).trim();
-    const plain = stripHtml(ch.content || '');
-    const rawParts = plain
-      .split(/\n{2,}/)
-      .map((p) => p.trim())
-      .filter((p) => p && !/^#+\s/.test(p));
-
-    const beats: string[] = [];
-    for (const part of rawParts) {
-      if (/^(\*\*\*|\* \* \*|---)$/.test(part)) {
-        beats.push('__BREAK__');
-        continue;
+export function exportFloorPlanSvg(plan: FloorPlan): string {
+  const items = plan.items
+    .map((it) => {
+      const col = escapeXml(it.color || '#dfa03f');
+      const lbl = escapeXml(it.label || '');
+      const t = `translate(${it.x},${it.y}) rotate(${it.rotation})`;
+      if (it.kind === 'camera') {
+        const spread = it.lens === '24mm' ? 76 : it.lens === '35mm' ? 58 : it.lens === '85mm' ? 28 : 42;
+        return `<g transform="${t}"><polygon points="0,0 140,-${spread} 140,${spread}" fill="${col}" fill-opacity="0.18" stroke="${col}" stroke-opacity="0.5"/><rect x="-14" y="-10" width="28" height="20" rx="3" fill="${col}"/><text x="0" y="26" fill="#e2e8f0" font-size="11" text-anchor="middle" font-family="sans-serif">${lbl} (${escapeXml(it.lens || '35mm')})</text></g>`;
       }
-      if (beats.length > 0 && beats[beats.length - 1] !== '__BREAK__' && part.length < 48 && !/[:—–"“«]/.test(part) && !/[:—–"“«]/.test(beats[beats.length - 1])) {
-        beats[beats.length - 1] = `${beats[beats.length - 1]} ${part}`;
-      } else {
-        beats.push(part);
+      if (it.kind === 'actor') {
+        return `<g transform="${t}"><circle r="16" fill="#1e293b" stroke="${col}" stroke-width="2.5"/><polygon points="16,-6 25,0 16,6" fill="${col}"/><text x="0" y="30" fill="#e2e8f0" font-size="11" text-anchor="middle" font-family="sans-serif">${lbl}</text></g>`;
       }
-    }
-
-    const filtered = beats.filter((b) => b !== '__BREAK__');
-    const finalBeats = filtered.length > 0
-      ? beats.slice(0, 10)
-      : [ch.synopsis?.trim() || secName];
-
-    let shotIdx = 0;
-    let nextIsOpening = true;
-    for (const b of finalBeats) {
-      if (b === '__BREAK__') {
-        nextIsOpening = true;
-        continue;
+      if (it.kind === 'light') {
+        return `<g transform="${t}"><polygon points="0,0 90,-42 90,42" fill="#fde047" fill-opacity="0.14"/><circle r="12" fill="#fde047" stroke="#111" stroke-width="1.5"/><text x="0" y="26" fill="#e2e8f0" font-size="11" text-anchor="middle" font-family="sans-serif">${lbl}</text></g>`;
       }
-      if (shotIdx >= 8) break;
-      const spec = classifyBeatShot(b, items, nextIsOpening);
-      nextIsOpening = false;
-      const shortTitle = b.replace(/\s+/g, ' ').slice(0, 42) + (b.length > 42 ? '…' : '');
-      const shotNumber = `${chIdx + 1}${letters[shotIdx] || shotIdx + 1}`;
-      out.push({
-        id: uid('pan_auto'),
-        shotNumber,
-        sceneRef: secName,
-        section: secName,
-        title: shortTitle,
-        image: makeAutoStoryboardSvg(spec.framing, spec.movement, shortTitle, secName),
-        aspectRatio: project.storyboardAspect,
-        framing: spec.framing,
-        angle: spec.angle,
-        movement: spec.movement,
-        lens: spec.lens,
-        durationSec: spec.durationSec,
-        action: b,
-        audio: spec.audio,
-        notes: '',
-      });
-      shotIdx += 1;
-    }
-  });
-
-  return out;
-}
-
-export function generateStoryboardFromScript(project: Project): StoryboardPanel[] {
-  const items = project.sheets.filter((s) => s.category === 'item');
-  const out: StoryboardPanel[] = [];
-  const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
-
-  let sceneIdx = 0;
-  let shotIdx = 0;
-  let currentScene = '';
-  let lastChar = '';
-
-  const pushShot = (text: string, audio: string, isOpening: boolean) => {
-    if (!currentScene) {
-      sceneIdx = 1;
-      currentScene = project.language === 'tr' ? 'SAHNE 1' : 'SCENE 1';
-    }
-    if (shotIdx >= 8) return;
-    const spec = classifyBeatShot(audio || text, items, isOpening);
-    const title = (text || audio || currentScene).replace(/\s+/g, ' ').slice(0, 42);
-    const shotNumber = `${sceneIdx}${letters[shotIdx] || shotIdx + 1}`;
-    out.push({
-      id: uid('pan_sc'),
-      shotNumber,
-      sceneRef: currentScene,
-      section: currentScene,
-      title,
-      image: makeAutoStoryboardSvg(spec.framing, spec.movement, title, currentScene),
-      aspectRatio: project.storyboardAspect,
-      framing: spec.framing,
-      angle: spec.angle,
-      movement: spec.movement,
-      lens: spec.lens,
-      durationSec: spec.durationSec,
-      action: text,
-      audio: audio || spec.audio,
-      notes: '',
-    });
-    shotIdx += 1;
-  };
-
-  for (const blk of project.script) {
-    const txt = blk.text.trim();
-    if (!txt) continue;
-    if (blk.type === 'scene') {
-      sceneIdx += 1;
-      shotIdx = 0;
-      currentScene = txt;
-      lastChar = '';
-      pushShot(txt, '', true);
-    } else if (blk.type === 'character') {
-      lastChar = txt;
-    } else if (blk.type === 'dialogue') {
-      const line = lastChar ? `${lastChar}: ${txt}` : txt;
-      pushShot(lastChar ? `${lastChar} speaks` : txt, line, false);
-    } else if (blk.type === 'action' || blk.type === 'shot') {
-      pushShot(txt, '', false);
-    }
-  }
-
-  return out;
+      if (it.kind === 'wall') {
+        const w = it.width || 160;
+        const h = it.height || 14;
+        return `<g transform="${t}"><rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" fill="#475569" stroke="#94a3b8"/></g>`;
+      }
+      if (it.kind === 'arrow') {
+        const w = it.width || 110;
+        return `<g transform="${t}"><line x1="${-w / 2}" y1="0" x2="${w / 2}" y2="0" stroke="${col}" stroke-width="3" stroke-dasharray="6 4"/><polygon points="${w / 2 + 8},0 ${w / 2 - 4},-7 ${w / 2 - 4},7" fill="${col}"/></g>`;
+      }
+      const w = it.width || 72;
+      const h = it.height || 44;
+      return `<g transform="${t}"><rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="4" fill="#1e293b" stroke="${col}" stroke-width="2"/><text x="0" y="4" fill="#e2e8f0" font-size="10.5" text-anchor="middle" font-family="sans-serif">${lbl}</text></g>`;
+    })
+    .join('\n');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 560" style="background:#0f131c">${items}</svg>`;
 }

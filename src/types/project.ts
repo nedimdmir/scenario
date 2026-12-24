@@ -106,6 +106,8 @@ export interface StoryboardPanel {
   action: string;
   audio: string;
   notes: string;
+  completed?: boolean;
+  equipment?: string;
 }
 
 export interface GraphNode {
@@ -218,6 +220,62 @@ export interface ProjectSnapshot {
   beats: BeatCard[];
 }
 
+export interface ShootStrip {
+  id: string;
+  shootDay: number;
+  order: number;
+  sceneNumber: string;
+  sceneHeading: string;
+  intExt: 'INT' | 'EXT' | 'INT/EXT';
+  timeOfDay: 'DAY' | 'NIGHT' | 'DAWN' | 'DUSK';
+  location: string;
+  cast: string[];
+  estMinutes: number;
+  status: 'planned' | 'shot' | 'omitted';
+  equipment: string;
+  notes: string;
+}
+
+export type FloorItemKind = 'camera' | 'actor' | 'light' | 'prop' | 'wall' | 'arrow';
+
+export interface FloorPlanItem {
+  id: string;
+  kind: FloorItemKind;
+  label: string;
+  x: number;
+  y: number;
+  rotation: number;
+  color: string;
+  lens?: string;
+  sheetId?: string;
+  width?: number;
+  height?: number;
+}
+
+export interface FloorPlan {
+  id: string;
+  name: string;
+  sceneRef: string;
+  items: FloorPlanItem[];
+}
+
+export type BreakdownDept =
+  | 'cast'
+  | 'props'
+  | 'wardrobe'
+  | 'makeup'
+  | 'location'
+  | 'sound'
+  | 'vfx'
+  | 'equipment';
+
+export interface SceneBreakdown {
+  id: string;
+  sceneHeading: string;
+  departments: Record<BreakdownDept, string[]>;
+  notes: string;
+}
+
 export interface Project {
   schemaVersion: 2;
   id: string;
@@ -253,6 +311,9 @@ export interface Project {
   plotlines: Plotline[];
   beats: BeatCard[];
   snapshots: ProjectSnapshot[];
+  shootingSchedule?: ShootStrip[];
+  floorPlans?: FloorPlan[];
+  sceneBreakdowns?: SceneBreakdown[];
 }
 
 export interface ProjectSummary {
@@ -284,4 +345,5 @@ export type NavSection =
   | 'characterDesigner'
   | 'graph'
   | 'worldmap'
+  | 'production'
   | 'plot';
